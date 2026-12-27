@@ -46,11 +46,36 @@ compiler's target, and `PF_SCREEN_WIDTH` and `PF_SCREEN_HEIGHT` give the size of
 screen. For assembly there is a `propfont.inc` next to it. The [API
 reference](#api-reference) explains each function.
 
-Fonts are `.pf` files. The Atari uses them as they are, the others in an order of
-their own, converted by a tool; the demos' make rules do that for you.
-[`docs/font-format.md`](docs/font-format.md) describes the formats, and how fonts are
-made, stored and loaded. [`tools/README.md`](tools/README.md) explains the font tools,
-including one that converts classic Mac bitmap fonts.
+The font has to be in your machine's own format: see the next section.
+
+## Preparing fonts
+
+No fonts are included. Get one as a `.pf` file, then convert it if your machine needs it:
+
+1. **Get a `.pf` font.** `macfont.py` extracts them from classic Mac bitmap font files
+   (it needs Pillow: `python3 -m pip install Pillow`):
+
+       python3 tools/macfont.py --propfont -o build/fonts Geneva   # writes build/fonts/Geneva-9.pf etc.
+
+2. **Convert it for your machine:**
+
+   | Machine | Format | Command |
+   |---|---|---|
+   | Atari 8-bit | `.pf` | none, use it as it is |
+   | Apple II | `.pf7` | `python3 tools/pf7.py IN.pf OUT.pf7` |
+   | MSX, ZX Spectrum, Coleco Adam | `.pfc` | `python3 tools/pfcol.py IN.pf OUT.pfc` |
+
+   The demos' make rules do this step themselves: give them the `.pf`.
+
+3. **Put it in memory**, linked into your program or loaded from a file, and pass its
+   address to `pf_set_font`.
+
+To try the library without a font file, make a font at run time from the machine's own
+8x8 characters with [`pf_from_charset`](#fonts) (not on the Apple II).
+
+[`tools/README.md`](tools/README.md) has all the options of the font tools, and
+[`docs/font-format.md`](docs/font-format.md) describes the formats, for making fonts in
+other ways.
 
 ## API reference
 
