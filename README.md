@@ -25,7 +25,7 @@ an Adam.
 
 ## Build
 
-    make                 # every library, and the Atari's demo.xex and hello.xex
+    make                 # every library, and the Atari's demo.xex, hello.xex and intl.xex
     make TARGET=atari    # only build/propfont-atari.lib (or apple2, msx, zx, adam)
 
 Needs cc65 on `PATH` for the Atari and Apple II, and z88dk for the MSX, ZX
@@ -130,6 +130,12 @@ adds one on the right where there is room. `font` is a buffer of `PF_CHARSET_SIZ
 | ZX Spectrum | characters 32-127, 768 bytes; the ROM's are at $3D00 |
 | Coleco Adam | characters 32-127, 768 bytes, for example z88dk's `font_8x8_coleco_adam_system` |
 
+**`void pf_from_intl_charset(void *font, const void *charset)`** (Atari only)
+
+The same, from a character set in the Atari's international encoding, such as the one in
+the XL and XE ROM at $CC00. `font` is a buffer of `PF_INTL_CHARSET_SIZE` (1,156) bytes.
+See [International characters](#international-characters).
+
 ### Drawing
 
 **`void pf_draw(int x, int y, const char *text)`**
@@ -137,7 +143,8 @@ adds one on the right where there is room. `font` is a buffer of `PF_CHARSET_SIZ
 Draws a string that ends with a 0. `x`, `y` is the top left corner of the first
 character, in pixels; it can be negative or off the screen. Only what is inside the
 clip rectangle is drawn. The text stays on one line, and characters that aren't in
-the font are skipped, control characters included.
+the font are skipped, control characters included. (In an [international
+font](#international-characters) codes 1-31 are characters.)
 
 **`void pf_set_mode(unsigned char mode)`**
 
@@ -183,6 +190,7 @@ Returns the address of a screen line, 0-191, for drawing other things yourself.
 | `pf_set_stride` | A = bytes per line (Atari) | – |
 | `pf_set_font` | `pf_ptr` = font | HL = font |
 | `pf_from_charset` | `pf_ptr` = buffer, `pf_str` = character set (Atari) | DE = buffer, HL = characters |
+| `pf_from_intl_charset` | as `pf_from_charset` (Atari) | – |
 | `pf_draw` | `pf_x`, `pf_y`, `pf_str` = text | DE = x, BC = y, HL = text |
 | `pf_set_mode` | A = mode | A = mode |
 | `pf_set_clip` | the `pf_clip_` variables | the `pf_clip_` variables |
@@ -243,6 +251,51 @@ See `demos/atari/hello.c` for C and `demos/atari/demo.s` for assembly.
   `pf_init`.
 - Uses 90 bytes of zero page, about 2.7K of code and tables, and about 4.5K of
   BSS, most of it shift tables.
+
+### International characters
+
+![Accented text in five languages on the Atari, in Helvetica Condensed](docs/images/demo-atari-intl.png)
+
+The XL and XE have a second character set, with accented letters in place of the
+graphics characters. To draw text in that encoding, use a font that has them. This makes
+one from the ROM's set:
+
+    static unsigned char font[PF_INTL_CHARSET_SIZE];
+
+    pf_init((void *)PEEKW(88));                     /* after GRAPHICS 8 */
+    pf_from_intl_charset(font, (void *)0xCC00);
+    pf_set_font(font);
+    pf_draw(16, 20, "Espa\x16ol");                  /* Español */
+
+The 400 and 800 don't have that set in ROM, but any 1K character set in the same order
+works. To use a Mac font instead, convert it with `--international`, put it in memory
+and pass it to `pf_set_font`:
+
+    python3 tools/macfont.py --propfont --international -o build/intl Geneva
+
+The screenshot is `demos/atari/intl.c` in Helvetica Condensed 10, converted that way:
+
+    make intldemo FONT=file.pf    # build/fontdemo-intl.xex, for any Atari
+
+`make` also builds it with the ROM's characters, as `build/intl.xex`, for an XL or XE.
+
+The codes that differ from ASCII, in hexadecimal:
+
+| | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **0x** | á* | ù | Ñ | É | ç | ô | ò | ì | £ | ï | ü | ä | Ö | ú | ó | ö |
+| **1x** | Ü | â | û | î | é | è | ñ | ê | å | à | Å | | | | | |
+
+$60 is ¡ and $7B is Ä. The set has no í, Á or ¿, among others.
+
+\* **Write á as $80, not 0**, because 0 ends a string. If your text comes from elsewhere,
+change its 0 bytes to $80 before you add the ending 0. Other codes above $80 (inverse
+video) are skipped, as always.
+
+In C, `"caf\x14"` is café. A hexadecimal escape takes every hexadecimal digit that
+follows, so split the string if the next letter is one: `"\x14" "cole"`.
+
+### Speed
 
 A character of a 9-row font takes about 380-420 cycles with the screen off,
 clipping and edge masks included. Compared with other ways to draw text, in

@@ -94,6 +94,10 @@ the widths and of each row into the drawing code. So:
   It trims blank columns and adds a 1-pixel gap where there is room.
 - `python3 tools/macfont.py --propfont FILE` converts classic Mac bitmap fonts,
   printable ASCII only. It needs Pillow. `--gap N` sets a minimum gap between letters.
+- For the Atari's international character set, use `pf_from_intl_charset` (a buffer of
+  `PF_INTL_CHARSET_SIZE`, 1,156 bytes) or `macfont.py --propfont --international`. These
+  fonts start at character 1 and have á, code 0 in that set, as character 128, because 0
+  ends a string.
 
 ## MSX, ZX Spectrum and Coleco Adam: .pfc
 

@@ -11,6 +11,9 @@ PF_SCREEN_WIDTH  = 320
 .global   pf_set_stride    ; A = bytes per line (max 48); pf_init sets 40
 .global   pf_from_charset  ; pf_ptr = 868-byte buffer, pf_str = 1K Atari character set
 PF_CHARSET_SIZE  = 4+96+96*8
+.global   pf_from_intl_charset ; the same for an international set, 1156-byte buffer:
+                           ; characters 1-128. Code 0 (a acute) is 128, as 0 ends a string
+PF_INTL_CHARSET_SIZE = 4+128+128*8
 .elseif .defined(__APPLE2__)
 PF_SCREEN_WIDTH  = 280
 .else

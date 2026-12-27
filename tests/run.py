@@ -101,6 +101,34 @@ def random_batch(n):
     for i in bad[:3]: print('FAIL batch', n, 'case', i, cases[i][:8], len(cases[i][8]), 'chars')
     return len(cases), len(bad)
 
+def charset_test():
+    """pf_from_charset and pf_from_intl_charset, on a random character set"""
+    rnd.seed(SEED)
+    sets = [[rnd.getrandbits(8) & rnd.choice([0, 0x18, 0x3C, 0x7E, 0xFF, 0xF0, 0x01])
+             for _ in range(8)] for _ in range(128)]
+    for i in 0, 64, 127: sets[i] = [0] * 8              # empty ones
+    d = os.path.join(out, 'charset'); os.makedirs(d, exist_ok=True)
+    open(d + '/charset.inc', 'w').write(
+        ''.join(' .byte ' + ','.join(map(str, c)) + '\n' for c in sets))
+    subprocess.run(['cl65', '-t', 'sim6502', '-o', d + '/t', '--asm-include-dir', d,
+                    '--asm-include-dir', root + '/src/cc65', '--asm-define', '__ATARI__=1',
+                    '--obj-path', d, here + '/charset_driver.s', root + '/src/atari/pf_charset.s',
+                    root + '/src/cc65/propfont.s'], check=True, cwd=d)
+    got = subprocess.run(['sim65', d + '/t'], capture_output=True).stdout
+    want = b''
+    for first, count in (32, 96), (1, 128):
+        widths, glyphs = [], []
+        for code in range(first, first + count):
+            code &= 127                                 # 128 is code 0
+            c = sets[code + 64 if code < 32 else code - 32 if code < 96 else code]
+            used = [i for i in range(8) if any(row & 0x80 >> i for row in c)]
+            left = used[0] if used else 0
+            widths.append(min(used[-1] - left + 2, 8) if used else 4)
+            glyphs.append([row << left & 255 for row in c])
+        want += bytes([8, first, count, 7] + widths + [g[row] for row in range(8) for g in glyphs])
+    print('fonts from character sets', 'match' if got == want else 'FAIL: differ from', 'the model')
+    return got == want
+
 def timing():
     rnd.seed(5)
     f = font(9, 32, 96); usual = [4, 6, 5, 6, 5, 5, 6, 5, 6, 5, 7, 5, 6, 3, 5, 6]
@@ -124,5 +152,6 @@ if __name__ == '__main__':
     with Pool(4) as pool: results = pool.map(random_batch, range(12))
     n, bad = map(sum, zip(*results))
     print(f'{n - bad} of {n} random drawings match the model')
+    good = charset_test()
     timing()
-    sys.exit(bad > 0)
+    sys.exit(bad > 0 or not good)

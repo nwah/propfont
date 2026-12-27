@@ -1,9 +1,12 @@
 ; Make a proportional font from a 1K Atari character set: blank columns are
 ; trimmed, one is added on the right. Glyphs that use all 8 get no gap.
+;
+; pf_from_charset makes characters 32-127. pf_from_intl_charset makes 1-128, for
+; the international character set: its a acute is code 0, which ends a string, so
+; the font has it as 128 (0 in inverse video).
 
 .include "propfont.inc"
 
-GLYPHS = 96
 SPACE  = 4                      ; width of an empty glyph
 
 .zeropage
@@ -12,16 +15,29 @@ row:    .res 2
 
 .bss
 glyph:  .res 1
+code:   .res 1                  ; its character
+count:  .res 1
 trim:   .res 1
 tally:  .res 1
 
 .code
+pf_from_intl_charset:
+        ldx #7
+        bne make
 pf_from_charset:
-        ldy #3
-@head:  lda header,y
+        ldx #3
+make:   ldy #3
+@head:  lda headers,x
         sta (pf_ptr),y
+        dex
         dey
         bpl @head
+        ldy #1
+        lda (pf_ptr),y
+        sta code
+        iny
+        lda (pf_ptr),y
+        sta count
         lda pf_ptr              ; past the header: widths
         clc
         adc #4
@@ -31,10 +47,14 @@ pf_from_charset:
 :       lda #0
         sta glyph
 
-@glyph: lda glyph               ; ASCII 32-95 is code 0-63, 96-127 the same
-        cmp #64
+@glyph: lda code                ; its place in the set: 0-31 are at 64, 32-95 at 0,
+        and #$7F                ; 96-127 at 96
+        cmp #96
+        bcs :+
+        adc #64
+        cmp #96
         bcc :+
-        adc #31                 ; carry set: +32
+        sbc #96
 :       ldy #0
         sty src+1
         asl a
@@ -80,7 +100,7 @@ pf_from_charset:
 
         lda pf_ptr
         clc
-        adc #GLYPHS
+        adc count
         sta row
         lda pf_ptr+1
         adc #0
@@ -98,7 +118,7 @@ pf_from_charset:
         sta (row),y
         lda row
         clc
-        adc #GLYPHS
+        adc count
         sta row
         bcc :+
         inc row+1
@@ -106,12 +126,14 @@ pf_from_charset:
         lda tally
         cmp #8
         bne @row
+        inc code
         inc glyph
         lda glyph
-        cmp #GLYPHS
+        cmp count
         beq @done
         jmp @glyph
 @done:  rts
 
 .rodata
-header: .byte 8, 32, GLYPHS, 7
+headers: .byte 8, 32, 96, 7
+        .byte 8, 1, 128, 7

@@ -38,6 +38,7 @@ font files.
 | `-o DIR` | Output directory, created if needed (default: the current one) |
 | `--propfont` | Also write a `.pf` for each font |
 | `--gap N` | With `--propfont`: at least N blank columns (0-4) right of each glyph except the underscore. Default 0, the font's own spacing |
+| `--international` | With `--propfont`: the Atari's international character set instead of ASCII. á is character 128, not 0: see [the main README](../README.md#international-characters) |
 | `--scale N` | Zoom of the contact sheet (default 3) |
 
 ### Input
@@ -65,7 +66,7 @@ Files are named after the family, size and style, such as `Geneva-9` or
 | `NAME.json` | Metrics, and where each glyph is in the `.bin` |
 | `NAME.pf` | The font for propfont, with `--propfont` |
 
-The `.pf` has only printable ASCII; the other files have every character. The exit
+The `.pf` has only printable ASCII, or the international set; the other files have every character. The exit
 status is 1 if anything failed, but the fonts that worked are still written.
 
 ### Messages

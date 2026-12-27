@@ -17,7 +17,7 @@ $(error TARGET must be one of: $(TARGETS) $(ZTARGETS))
 endif
 all: $(BUILD)/propfont-$(TARGET).lib
 else
-all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(A2LIB)
+all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(A2LIB)
 ifneq ($(shell command -v z88dk-z80asm),)
 all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib)
 endif
@@ -50,9 +50,9 @@ $(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
 	ld65 -C demos/atari/demo.cfg -m $(BUILD)/demo.map -o $@ $(BUILD)/demo.o $(LIB)
 
 # GR.8 needs 8K at the top of memory, where cc65 would put its stack.
-$(BUILD)/hello.xex: demos/atari/hello.c $(CORE)/propfont.h $(LIB)
-	cl65 -t atari -O -I $(CORE) -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ --obj-path $(BUILD) demos/atari/hello.c $(LIB)
-	@rm -f demos/atari/hello.o
+$(BUILD)/hello.xex $(BUILD)/intl.xex: $(BUILD)/%.xex: demos/atari/%.c $(CORE)/propfont.h $(LIB)
+	cl65 -t atari -O -I $(CORE) -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ --obj-path $(BUILD) $< $(LIB)
+	@rm -f $(<:.c=.o)
 
 # The demo with another font: make fontdemo FONT=file.pf (8-12 rows, ASCII)
 fontdemo: $(LIB)
@@ -81,6 +81,17 @@ sizesdemo: $(LIB)
 	  -Wl -D,__RESERVED_MEMORY__=0x2000,-D,__STACKSIZE__=0x200 -m $(BUILD)/sizes/map \
 	  -o $(BUILD)/fontdemo-sizes.xex demos/atari/sizes.c $(BUILD)/sizes/fonts.s $(LIB)
 	@rm -f demos/atari/sizes.o $(BUILD)/sizes/fonts.o
+
+# The international characters in another font: make intldemo FONT=file.pf (up to 14 rows,
+# made by macfont.py --propfont --international)
+intldemo: $(LIB)
+	@test -f "$(FONT)" || { echo "usage: make intldemo FONT=file.pf"; exit 1; }
+	@mkdir -p $(BUILD)/intl
+	cp "$(FONT)" $(BUILD)/intl/font.pf
+	printf '.export _font\n.rodata\n_font: .incbin "font.pf"\n' > $(BUILD)/intl/font.s
+	cl65 -t atari -O -I $(CORE) -D FONTFILE --bin-include-dir $(BUILD)/intl --obj-path $(BUILD)/intl \
+	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $(BUILD)/fontdemo-intl.xex demos/atari/intl.c $(BUILD)/intl/font.s $(LIB)
+	@rm -f demos/atari/intl.o $(BUILD)/intl/font.o
 
 # The z88dk demos: make msxdemo, zxdemo or adamdemo FONT=file.pf (8-12 rows, ASCII)
 # $(call zfont,target) makes what the demo includes
@@ -149,4 +160,4 @@ test-zx:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version fontdemo sizesdemo msxdemo zxdemo adamdemo apple2demo test test-apple2 test-msx test-adam test-zx clean
+.PHONY: all version fontdemo sizesdemo intldemo msxdemo zxdemo adamdemo apple2demo test test-apple2 test-msx test-adam test-zx clean

@@ -45,6 +45,10 @@ void __fastcall__ pf_set_stride(unsigned char bytes_per_line);
 #define PF_CHARSET_SIZE (4 + 96 + 96 * 8)
 /* Make a proportional font from a 1K Atari character set (ROM: 0xE000). */
 void __fastcall__ pf_from_charset(void *font, const void *charset);
+#define PF_INTL_CHARSET_SIZE (4 + 128 + 128 * 8)
+/* The same from an international character set (XL/XE ROM: 0xCC00): characters 1-128.
+   Its a acute is code 0, which ends a string: write it as 128 ("\x80"). */
+void __fastcall__ pf_from_intl_charset(void *font, const void *charset);
 #endif
 
 #endif

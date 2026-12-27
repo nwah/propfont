@@ -19,6 +19,11 @@ FONT_TYPES = (b"FOND", b"NFNT", b"FONT")
 MAX_METRIC = 1024              # far beyond any real font; stops absurd work
 MAX_SHEET_PIXELS = 40_000_000
 
+# The Atari's international character set: codes 0-26, 96 and 123; the rest is ASCII.
+# Code 0 would end a string, so a font has it as 128 (0 in inverse video).
+INTERNATIONAL = {code or 128: char for code, char in enumerate("áùÑÉçôòì£ïüäÖúóöÜâûîéèñêåàÅ")}
+INTERNATIONAL.update({96: "¡", 123: "Ä"})
+
 
 class FontError(Exception):
     pass
@@ -318,8 +323,9 @@ def write_strike(outdir, name, info, metrics, glyphs, missing, sheet):
     sheet.save(path + ".png")
 
 
-def make_propfont(metrics, glyphs, gap=0):
-    """Convert to .pf and return the data.  Printable ASCII only.
+def make_propfont(metrics, glyphs, gap=0, international=False):
+    """Convert to .pf and return the data.  Printable ASCII only, or with
+    international the Atari's international character set, as codes 1-128.
 
     .pf: height, first char, count, ascent; count widths (0-8); then each row
     from the top as one byte per glyph, bit 7 leftmost.
@@ -337,6 +343,10 @@ def make_propfont(metrics, glyphs, gap=0):
     by_code = {g["code"]: g for g in glyphs if 32 <= g["code"] <= 126}
     if not by_code:
         raise FontError("no printable ASCII characters")
+    if international:
+        by_char = {g["char"]: g for g in glyphs}
+        for code, char in INTERNATIONAL.items():
+            by_code[code] = by_char.get(char)     # None: width 0
     codes = range(min(by_code), max(by_code) + 1)
     height, widths, columns = metrics["height"], [], []
     extra_widths, extra_columns = [], []      # second and later pieces
@@ -364,7 +374,7 @@ def make_propfont(metrics, glyphs, gap=0):
             cell += max(need - (cell - ink.bit_length()), 0)
             rows = [row << need for row in rows]
         if cell > 255:
-            raise FontError(f"{chr(code)!r} is {cell} pixels wide, at most 255")
+            raise FontError(f"{g['char']!r} is {cell} pixels wide, at most 255")
         count = max(1, (cell + 7) // 8)       # pieces
         data = [(row << (count * 8 - cell)).to_bytes(count, "big") for row in rows]
         link = len(extra_widths)
@@ -447,7 +457,7 @@ def process_file(path, args, used):
                 write_strike(args.outdir, name, info, metrics, glyphs, missing, sheet)
             if args.propfont and not args.list:
                 try:
-                    data = make_propfont(metrics, glyphs, args.gap)
+                    data = make_propfont(metrics, glyphs, args.gap, args.international)
                     with open(os.path.join(args.outdir, name + ".pf"), "wb") as f:
                         f.write(data)
                 except FontError as e:
@@ -483,6 +493,9 @@ def main():
     parser.add_argument("--gap", type=int, choices=range(5), default=0,
                         help="with --propfont: at least this many blank columns "
                              "right of each glyph (default 0: the font's own spacing)")
+    parser.add_argument("--international", action="store_true",
+                        help="with --propfont: the Atari's international character "
+                             "set instead of ASCII")
     parser.add_argument("files", nargs="+", metavar="FILE")
     args = parser.parse_intermixed_args()   # allow options among the files
 
