@@ -84,7 +84,9 @@ the same names; how to call them is [below](#from-assembly).
 
 ### Setup
 
-**`void pf_init(void *screen)`**
+```c
+void pf_init(void *screen);
+```
 
 Call this first. It builds the shift tables and sets the screen to draw on, PF_COPY
 mode, and a clip rectangle of the whole screen. Then set a font: until you do,
@@ -98,28 +100,36 @@ nothing is drawn.
 | Coleco Adam | `PF_SCREEN`, the pattern table in VRAM ($0000) |
 | ZX Spectrum | `PF_SCREEN` ($4000), or $C000 for a 128's second screen |
 
-**`void pf_set_screen(void *screen)`**
+```c
+void pf_set_screen(void *screen);
+```
 
 Draws on another screen from now on, for example a hidden page. The font, mode and
 clip rectangle stay as they are, and it is much quicker than `pf_init`.
 
-**`void pf_set_stride(unsigned char bytes_per_line)`** (Atari only)
+```c
+void pf_set_stride(unsigned char bytes_per_line);
+```
 
-Sets the length of a screen line, at most 48 bytes. `pf_init` sets 40, so call this
+*Atari only.* Sets the length of a screen line, at most 48 bytes. `pf_init` sets 40, so call this
 after it. It doesn't change the clip rectangle.
 
 ### Fonts
 
-**`void pf_set_font(const void *font)`**
+```c
+void pf_set_font(const void *font);
+```
 
 Chooses the font for drawing and measuring. Call it after `pf_init`. The font isn't
 copied, so keep it in memory, unmoved, while you use it. It isn't checked either. It
 must be in the machine's own format: `.pf` on the Atari, `.pf7` on the Apple II,
 `.pfc` on the MSX, ZX Spectrum and Adam.
 
-**`void pf_from_charset(void *font, const void *charset)`** (not on the Apple II)
+```c
+void pf_from_charset(void *font, const void *charset);
+```
 
-Makes a proportional font from 8x8 characters: it trims the blank columns of each and
+*Not on the Apple II.* Makes a proportional font from 8x8 characters: it trims the blank columns of each and
 adds one on the right where there is room. `font` is a buffer of `PF_CHARSET_SIZE`
 (868) bytes for the result. It doesn't select the font: call `pf_set_font` next.
 
@@ -130,22 +140,28 @@ adds one on the right where there is room. `font` is a buffer of `PF_CHARSET_SIZ
 | ZX Spectrum | characters 32-127, 768 bytes; the ROM's are at $3D00 |
 | Coleco Adam | characters 32-127, 768 bytes, for example z88dk's `font_8x8_coleco_adam_system` |
 
-**`void pf_from_full_charset(void *font, const void *charset)`** (MSX only)
+```c
+void pf_from_full_charset(void *font, const void *charset);
+```
 
-The same, from a whole character set of 2K, such as the ROM's at `*(unsigned char **)4`.
+*MSX only.* The same, from a whole character set of 2K, such as the ROM's at `*(unsigned char **)4`.
 It makes characters 1-255, whatever the machine has there. `font` is a buffer of
 `PF_FULL_CHARSET_SIZE` (2,299) bytes. See [International characters on the
 MSX](#international-characters-on-the-msx).
 
-**`void pf_from_intl_charset(void *font, const void *charset)`** (Atari only)
+```c
+void pf_from_intl_charset(void *font, const void *charset);
+```
 
-The same, from a character set in the Atari's international encoding, such as the one in
+*Atari only.* The same, from a character set in the Atari's international encoding, such as the one in
 the XL and XE ROM at $CC00. `font` is a buffer of `PF_INTL_CHARSET_SIZE` (1,156) bytes.
 See [International characters](#international-characters).
 
 ### Drawing
 
-**`void pf_draw(int x, int y, const char *text)`**
+```c
+void pf_draw(int x, int y, const char *text);
+```
 
 Draws a string that ends with a 0. `x`, `y` is the top left corner of the first
 character, in pixels; it can be negative or off the screen. Only what is inside the
@@ -154,7 +170,9 @@ the font are skipped, control characters included. (In a font made by
 `pf_from_intl_charset`, `pf_from_full_charset` or `macfont.py --international`, codes
 1-31 are characters.)
 
-**`void pf_set_mode(unsigned char mode)`**
+```c
+void pf_set_mode(unsigned char mode);
+```
 
 Sets how text is combined with what is on the screen:
 
@@ -170,7 +188,9 @@ The background is the box around the text: as wide as `pf_text_width` says, and 
 high as the font. PF_COPY is the fastest. Drawing the same text twice with PF_XOR
 restores the screen.
 
-**`void pf_set_clip(unsigned left, unsigned top, unsigned right, unsigned bottom)`**
+```c
+void pf_set_clip(unsigned left, unsigned top, unsigned right, unsigned bottom);
+```
 
 Limits drawing to a rectangle, in pixels. `right` and `bottom` are just outside it, so
 the whole screen is `pf_set_clip(0, 0, PF_SCREEN_WIDTH, PF_SCREEN_HEIGHT)`. It must lie
@@ -179,15 +199,23 @@ on the screen. An empty rectangle draws nothing. (On the Atari and Apple II, `to
 
 ### Measuring
 
-**`unsigned pf_text_width(const char *text)`**
+```c
+unsigned pf_text_width(const char *text);
+```
 
-Returns the width of a string in pixels, in the current font. Nothing is drawn, and the
-clip rectangle doesn't matter. To center text:
-`pf_draw((PF_SCREEN_WIDTH - pf_text_width(text)) / 2, y, text)`.
+Returns the width of a string in pixels, in the current font. To center text:
 
-**`unsigned char *pf_line(unsigned char y)`** (Atari and Apple II)
+```c
+pf_draw((PF_SCREEN_WIDTH - pf_text_width(text)) / 2, y, text);
+```
 
-Returns the address of a screen line, 0-191, for drawing other things yourself.
+Nothing is drawn by measuring, and the clip rectangle doesn't matter.
+
+```c
+unsigned char *pf_line(unsigned char y);
+```
+
+*Atari and Apple II.* Returns the address of a screen line, 0-191, for drawing other things yourself.
 
 ### From assembly
 
@@ -243,6 +271,8 @@ way.
 - The clip rectangle must lie on the screen.
 
 ## Atari 8-bit
+
+![The Atari demo](docs/images/demo-atari.png)
 
     make fontdemo FONT=file.pf   # build/fontdemo.xex; build/demo.xex uses the ROM's font
     make sizesdemo FONTS="a.pf b.pf"   # a line in each font, up to 16 rows (22K in all)
