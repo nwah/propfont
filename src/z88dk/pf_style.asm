@@ -16,6 +16,13 @@
     EXTERN pf_i_height, pf_i_first1, pf_i_first2, pf_i_first3
     EXTERN pf_i_count1, pf_i_count3, pf_i_count4
 
+; For pf_wrap_styled.asm
+    PUBLIC pf_i_get_style, pf_i_extra, pf_i_lead, pf_i_lean
+    defc pf_i_get_style = get_style
+    defc pf_i_extra = extra
+    defc pf_i_lead = lead
+    defc pf_i_lean = lean
+
 ; As in propfont.asm, which leaves the last page of its work RAM free from $30
     defc TAB     = PF_WORK/256
     defc GT      = TAB+16

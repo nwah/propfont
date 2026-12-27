@@ -25,6 +25,12 @@ pf_i_endmask    IMPORT
 pf_i_ghin       IMPORT
 pf_i_ghcr       IMPORT
 
+* For pf_wrap_styled.asm
+pf_i_get_style  EXPORT
+pf_i_extra      EXPORT
+pf_i_lead       EXPORT
+pf_i_lean       EXPORT
+
 pf_set_style    EXPORT
 pf_draw_styled  EXPORT
 pf_styled_width EXPORT
@@ -70,9 +76,12 @@ strip   rmb     COLUMNS*16
 
 style   fcb     PF_PLAIN
 bold    fcb     0               ; 1 or 0
+pf_i_lead
 lead    fcb     0               ; the same for outline
+pf_i_extra
 extra   fcb     0               ; pixels that a glyph gets wider: bold + lead
 pad     fcb     0               ; empty rows above and below the font: 1 or 0
+pf_i_lean
 lean    fcb     0               ; pixels that the top row leans to the right
 
 pf_set_style
@@ -110,6 +119,7 @@ sw_done tfr     y,d
         puls    u,y,pc
 
 * Work out what the style does to the current font. Destroys A, B.
+pf_i_get_style
 getstyle
         clr     >lead
         clr     >pad

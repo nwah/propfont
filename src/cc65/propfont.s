@@ -36,11 +36,11 @@ keep:   .res 1
 piece:  .res 1                 ; next piece of a wide glyph
 tmp:    .res 2
 
-; What the optional pf_style.s needs to know. It keeps nothing in zero page.
+; What the optional pf_style.s and pf_wrap.s need to know. They keep nothing in zero page.
 .exportzp pf_zp_free = dst, pf_zp_now = now, pf_zp_later = later
 .export pf_i_first = first, pf_i_count = count, pf_i_pieces = pieces, pf_i_height = height
 .export pf_i_widths = width+1, pf_i_page = page, pf_i_set_widths = sf_narrow
-.export pf_i_endmask = endmask
+.export pf_i_endmask = endmask, pf_i_wide_width = wide_width
 
 .if .defined(__ATARI__)
         .include "../atari/screen.inc"

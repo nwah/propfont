@@ -55,7 +55,8 @@ pf_clip_r       EXPORT
 pf_clip_t       EXPORT
 pf_clip_b       EXPORT
 
-* What pf_style.asm needs to know
+* What pf_style.asm and pf_wrap.asm need to know
+pf_i_gwidth     EXPORT
 pf_i_height     EXPORT
 pf_i_dpage      EXPORT
 pf_i_glyphs     EXPORT
@@ -210,6 +211,7 @@ tw_done tfr     y,d
         puls    u,y,pc
 
 * B = glyph -> D = its whole width. Destroys X.
+pf_i_gwidth
 gwidth  ldx     >widths+1
         abx
         ldb     ,x

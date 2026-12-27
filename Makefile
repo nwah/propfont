@@ -28,7 +28,7 @@ $(error TARGET must be one of: $(TARGETS) $(ZTARGETS) coco)
 endif
 all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
 else
-all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(A2LIB) $(C64LIB)
+all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(A2LIB) $(C64LIB)
 ifneq ($(shell command -v z88dk-z80asm),)
 all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib)
 endif
@@ -55,14 +55,16 @@ $(foreach target,$(TARGETS),$(eval $(call library,$(target))))
 MACHINE_msx = __MSX__
 MACHINE_zx  = __SPECTRUM__
 MACHINE_adam = __ADAM__
-$(ZTARGETS:%=$(BUILD)/propfont-%.lib): $(BUILD)/propfont-%.lib: $(wildcard $(ZCORE)/p*.asm) $(ZCORE)/propfont.inc $(ZCORE)/pf_style.inc $(ZCORE)/screen2.inc src/%/screen.inc
+$(ZTARGETS:%=$(BUILD)/propfont-%.lib): $(BUILD)/propfont-%.lib: $(wildcard $(ZCORE)/p*.asm) $(ZCORE)/propfont.inc $(ZCORE)/pf_style.inc $(ZCORE)/pf_wrap.inc $(ZCORE)/screen2.inc src/%/screen.inc
 	@mkdir -p $(BUILD)/$*
 	z88dk-z80asm -x=$@ -O=$(BUILD)/$* -D$(MACHINE_$*) -I$(ZCORE) $(filter %.asm,$^)
 
-$(COCO)/%.o: $(CCORE)/%.asm $(CCORE)/propfont.inc $(CCORE)/pf_style.inc
+$(COCO)/%.o: $(CCORE)/%.asm $(CCORE)/propfont.inc $(CCORE)/pf_style.inc $(CCORE)/pf_wrap.inc
 	@mkdir -p $(COCO)
 	$(DEFOOGI) lwasm --format=obj --pragma=forwardrefmax -I$(CCORE) -o $@ $<
-$(COCOLIB): $(addprefix $(COCO)/,propfont.o propfont_c.o pf_style.o pf_style_c.o)
+$(COCOLIB): $(addprefix $(COCO)/,propfont.o propfont_c.o pf_style.o pf_style_c.o \
+  pf_wrap.o pf_wrap_c.o pf_wrap_styled.o pf_wrap_styled_c.o \
+  pf_box.o pf_box_c.o pf_box_styled.o pf_box_styled_c.o)
 	rm -f $@
 	$(DEFOOGI) lwar -c $@ $^
 
@@ -71,7 +73,7 @@ $(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
 	ld65 -C demos/atari/demo.cfg -m $(BUILD)/demo.map -o $@ $(BUILD)/demo.o $(LIB)
 
 # GR.8 needs 8K at the top of memory, where cc65 would put its stack.
-$(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex: $(BUILD)/%.xex: demos/atari/%.c $(CORE)/propfont.h $(CORE)/pf_style.h $(LIB)
+$(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex: $(BUILD)/%.xex: demos/atari/%.c $(CORE)/propfont.h $(CORE)/pf_style.h $(CORE)/pf_wrap.h $(LIB)
 	cl65 -t atari -O -I $(CORE) -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ --obj-path $(BUILD) $< $(LIB)
 	@rm -f $(<:.c=.o)
 
@@ -230,6 +232,9 @@ test-adam:
 test-zx:
 	python3 tests/run_zx.py
 
+test-wrap:
+	python3 tests/run_wrap.py
+
 test-coco:
 	python3 tests/run_coco.py
 
@@ -237,4 +242,4 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: all version fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-apple2 test-c64 test-msx test-adam test-zx \
-        test-coco clean
+        test-wrap test-coco clean

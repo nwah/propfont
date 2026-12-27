@@ -28,9 +28,10 @@
     defc BG    = CUR+32
     defc ROWS  = 16                 ; pf_style.asm uses the rest of the last page
 
-; What the optional pf_style.asm needs to know
+; What the optional pf_style.asm and pf_wrap.asm need to know
     PUBLIC pf_i_height, pf_i_first1, pf_i_first2, pf_i_first3
-    PUBLIC pf_i_count1, pf_i_count3, pf_i_count4
+    PUBLIC pf_i_count1, pf_i_count3, pf_i_count4, pf_i_wide_width
+    defc pf_i_wide_width = wide_width
     defc pf_i_height = height
     defc pf_i_first1 = first1+1
     defc pf_i_first2 = first2+1

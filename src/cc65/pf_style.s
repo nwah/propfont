@@ -16,6 +16,9 @@
 .import pf_i_first, pf_i_count, pf_i_pieces, pf_i_height, pf_i_widths, pf_i_page
 .import pf_i_set_widths, pf_i_endmask
 
+; For pf_wrap_styled.s
+.export pf_i_get_style = get_style, pf_i_extra = extra, pf_i_lead = lead, pf_i_lean = lean
+
 .ifdef __APPLE2__
 PIXELS  = 7
 ALL     = $7F

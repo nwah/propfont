@@ -146,6 +146,61 @@ It is `demos/atari/stylesfont.c`. `demos/atari/styles.c` is a smaller example, w
 ROM's characters. The functions are the same on every machine: see [Text styles](#text-styles)
 in the reference.
 
+## Wrapping text
+
+![An italic paragraph with centered lines, and a text that goes on from one column to the next](docs/images/demo-atari-wrap.png)
+
+An optional module, `pf_wrap.h`, breaks long text into lines. To fill a box, give its place, width,
+height and the distance between lines (0 for the font's height):
+
+```c
+#include "propfont.h"
+#include "pf_wrap.h"
+
+rest = pf_draw_box(8, 50, 144, 100, 10, story);
+if (rest)
+    pf_draw_box(168, 50, 144, 100, 10, rest);     /* the next column, or page */
+```
+
+It draws the lines that fit, and returns the text that didn't, or 0 when all of it is drawn.
+
+**To place lines yourself**, for example to center them, take them one by one with `pf_wrap`:
+
+```c
+static char line[64];
+
+while (text = pf_wrap(line, sizeof line, text, 260)) {
+    pf_draw(160 - pf_text_width(line) / 2, y, line);
+    y += 10;
+}
+```
+
+For styled text there are `pf_draw_box_styled` and `pf_wrap_styled`. A line has one style: to mix
+them in a paragraph, wrap it in your program. `demos/atari/wrap.c` is the example in the picture.
+
+### Drawing off screen
+
+To show a whole text at once, draw it on a hidden screen with [`pf_set_screen`](#pf_set_screen),
+then copy the lines it is on:
+
+```c
+static unsigned char hidden[7680];                /* Atari: 192 lines of 40 bytes */
+
+pf_set_screen(hidden);
+memset(hidden + 50 * 40, 0, 100 * 40);
+pf_draw_box(8, 50, 300, 100, 10, story);
+memcpy(screen + 50 * 40, hidden + 50 * 40, 100 * 40);
+pf_set_screen(screen);
+```
+
+The text comes up faster, but the whole takes longer. On the Atari, 8 lines of text are drawn in
+9.5 frames, and copied with `memcpy` in 2.5 more. Showing the hidden screen itself takes no copying.
+
+- The hidden screen needs as much memory as the real one: 6-8K.
+- Atari: any address will do for copying. Apple II: use the other hi-res page. C64: a multiple of
+  8K. ZX Spectrum: only $C000. CoCo: any address.
+- MSX and Adam: the screen is in video memory, with no room there for a second one with colors.
+
 ## API reference
 
 The C functions, the same on every machine unless noted. The assembly routines have
@@ -168,6 +223,7 @@ the same names; how to call them is [below](#from-assembly).
   - [`pf_text_width`](#pf_text_width): get the width of a string
   - [`pf_line`](#pf_line): get the address of a screen line (Atari, Apple II, C64 and CoCo)
 - [Text styles](#text-styles): bold, italic, underline, strikethrough and outline (optional)
+- [Text wrapping](#text-wrapping): lines and boxes of text (optional)
 
 ### Setup
 
@@ -377,6 +433,46 @@ unsigned pf_styled_width(const char *text);
 The tests of each machine draw random styled text too; with
 `--styled`, as in `python3 tests/run.py --styled`, only that.
 
+### Text wrapping
+
+The optional module of [Wrapping text](#wrapping-text), with its own header, `pf_wrap.h`
+(`pf_wrap.inc` for assembly). Programs that don't call it stay the same size, and only the
+`_styled` functions bring in the style module.
+
+```c
+const char *pf_wrap(char *line, unsigned char size, const char *text, unsigned width);
+const char *pf_wrap_styled(char *line, unsigned char size, const char *text, unsigned width);
+```
+
+Copies the next line of `text`, as much as fits in `width` pixels, to `line`, a buffer of `size`
+bytes (2-255). Returns where the rest starts, or 0 when there was nothing left.
+
+- Lines break at spaces, which are dropped there, and at `'\n'`. Two of those make an empty line.
+- A word that doesn't fit on a line of its own is split. A line always takes at least one character.
+- Spaces at the start of the text or after a `'\n'` stay, as an indent.
+
+```c
+const char *pf_draw_box(int x, int y, unsigned width, unsigned char height,
+                        unsigned char spacing, const char *text);
+const char *pf_draw_box_styled(int x, int y, unsigned width, unsigned char height,
+                               unsigned char spacing, const char *text);
+extern unsigned char pf_lines;
+```
+
+Wraps `text` and draws the lines that fit in the box, `spacing` pixels apart (0: the font's height).
+Returns the rest of the text, or 0 when all of it is drawn. `pf_lines` is the number of lines it
+took, so the next thing goes at `y + pf_lines * spacing`.
+
+- The box's background isn't cleared: only the lines are drawn, in the current mode.
+- A line has at most 127 characters. An outline takes a row more above and below the box.
+- Wrapping takes about 154 cycles a character on the Atari, next to about 390 for drawing it.
+- `pf_wrap` takes about 180 bytes, and `pf_draw_box` 100-160 more and a 128-byte buffer. The styled
+  ones take 30-50 bytes each, and the style module.
+
+`make test-wrap` compares both with a model, on all machines but the MSX, Adam (which share the
+ZX Spectrum's code) and CoCo; for that, run `python3 tests/run_wrap.py coco`. The boxes are
+not tested on the Apple II and C64, which share the Atari's code.
+
 ### From assembly
 
 | Routine | Atari, Apple II, C64 (`src/cc65/propfont.inc`) | MSX, ZX Spectrum, Adam (`src/z88dk/propfont.inc`) |
@@ -405,7 +501,7 @@ On the CoCo, see [its section](#coco).
 
 ### Version
 
-This is version 0.2.0. The API may still change before 1.0. Each header has it as
+This is version 0.2.1. The API may still change before 1.0. Each header has it as
 `PF_VERSION_MAJOR`, `PF_VERSION_MINOR` and `PF_VERSION_PATCH`, and in C also as the
 string `PF_VERSION`. `make version` prints it, and checks that the headers agree.
 
