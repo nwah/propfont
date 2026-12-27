@@ -1,7 +1,8 @@
-# propfont: proportional text for the Atari 8-bit, Apple II, MSX, ZX Spectrum and Coleco Adam.
+# propfont: proportional text for the Atari 8-bit, Apple II, MSX, ZX Spectrum, Coleco Adam and CoCo.
 # make builds everything that the installed compilers can: cc65 for atari and apple2,
-# z88dk for msx, zx and adam. make TARGET=zx (or another) builds only that library, as
-# build/propfont-$(TARGET).lib. Its header is src/cc65/propfont.h or src/z88dk/propfont.h.
+# z88dk for msx, zx and adam, cmoc and lwtools for coco. make TARGET=zx (or another) builds
+# only that library, as build/propfont-$(TARGET).lib (libpropfont-coco.a for coco). Its header is propfont.h in src/cc65,
+# src/z88dk or src/cmoc.
 BUILD   = build
 TARGETS = atari apple2
 ZTARGETS = msx zx adam
@@ -10,16 +11,27 @@ A2      = $(BUILD)/apple2
 A2LIB   = $(BUILD)/propfont-apple2.lib
 CORE    = src/cc65
 ZCORE   = src/z88dk
+COCO    = $(BUILD)/coco
+# The name that cmoc -l looks for
+COCOLIB = $(BUILD)/libpropfont-coco.a
+CCORE   = src/cmoc
+# cmoc and lwtools can also be in the defoogi container
+ifeq ($(shell command -v lwasm),)
+DEFOOGI = defoogi
+endif
 
 ifdef TARGET
-ifeq ($(filter $(TARGET),$(TARGETS) $(ZTARGETS)),)
-$(error TARGET must be one of: $(TARGETS) $(ZTARGETS))
+ifeq ($(filter $(TARGET),$(TARGETS) $(ZTARGETS) coco),)
+$(error TARGET must be one of: $(TARGETS) $(ZTARGETS) coco)
 endif
-all: $(BUILD)/propfont-$(TARGET).lib
+all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
 else
 all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(A2LIB)
 ifneq ($(shell command -v z88dk-z80asm),)
 all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib)
+endif
+ifneq ($(shell command -v lwasm),)
+all: $(COCOLIB)
 endif
 endif
 
@@ -44,6 +56,13 @@ MACHINE_adam = __ADAM__
 $(ZTARGETS:%=$(BUILD)/propfont-%.lib): $(BUILD)/propfont-%.lib: $(wildcard $(ZCORE)/p*.asm) $(ZCORE)/propfont.inc $(ZCORE)/screen2.inc src/%/screen.inc
 	@mkdir -p $(BUILD)/$*
 	z88dk-z80asm -x=$@ -O=$(BUILD)/$* -D$(MACHINE_$*) -I$(ZCORE) $(filter %.asm,$^)
+
+$(COCO)/%.o: $(CCORE)/%.asm $(CCORE)/propfont.inc
+	@mkdir -p $(COCO)
+	$(DEFOOGI) lwasm --format=obj --pragma=forwardrefmax -I$(CCORE) -o $@ $<
+$(COCOLIB): $(COCO)/propfont.o $(COCO)/propfont_c.o
+	rm -f $@
+	$(DEFOOGI) lwar -c $@ $^
 
 $(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
 	ca65 -t atari -I $(CORE) -o $(BUILD)/demo.o demos/atari/demo.s
@@ -151,10 +170,19 @@ apple2demo: $(A2LIB)
 	  -Ln $(A2)/demo.lbl -o $(BUILD)/fontdemo-apple2.a2s $(A2DEMO) $(A2LIB)
 	@rm -f $(addsuffix .o,$(basename $(A2DEMO)))
 
+# The CoCo demo, a binary for LOADM: make cocodemo FONT=file.pf (8-12 rows, ASCII)
+cocodemo: $(COCOLIB)
+	@test -f "$(FONT)" || { echo "usage: make cocodemo FONT=file.pf"; exit 1; }
+	python3 tools/pfcol.py "$(FONT)" $(COCO)/font.pfc
+	@mkdir -p $(COCO)/demo
+	$(DEFOOGI) cmoc -I$(CCORE) --intdir=$(COCO)/demo -o $(BUILD)/fontdemo-coco.bin \
+	  demos/coco/demo.c demos/coco/demo_font.asm -L$(BUILD) -lpropfont-coco
+
 # The version is in each header, as they are copied on their own. This checks that they agree.
 version:
-	@for f in $(CORE)/propfont.h $(CORE)/propfont.inc $(ZCORE)/propfont.h $(ZCORE)/propfont.inc; do \
-	  echo $$(sed -nE 's/.*PF_VERSION_(MAJOR|MINOR|PATCH) *=? *([0-9]+).*/\2/p' $$f) | tr ' ' .; \
+	@for f in $(CORE)/propfont.h $(CORE)/propfont.inc $(ZCORE)/propfont.h $(ZCORE)/propfont.inc \
+	  $(CCORE)/propfont.h $(CCORE)/propfont.inc; do \
+	  echo $$(sed -nE 's/.*PF_VERSION_(MAJOR|MINOR|PATCH) *(=|equ)? *([0-9]+).*/\3/p' $$f) | tr ' ' .; \
 	  sed -nE 's/.*PF_VERSION  *"(.*)".*/\1/p' $$f; \
 	done | sort -u | { read v; if read other; then echo "versions differ: $$v, $$other"; exit 1; fi; echo $$v; }
 
@@ -173,7 +201,11 @@ test-adam:
 test-zx:
 	python3 tests/run_zx.py
 
+test-coco:
+	python3 tests/run_coco.py
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version fontdemo sizesdemo intldemo msxdemo msxintldemo zxdemo adamdemo apple2demo test test-apple2 test-msx test-adam test-zx clean
+.PHONY: all version fontdemo sizesdemo intldemo msxdemo msxintldemo zxdemo adamdemo apple2demo cocodemo test test-apple2 test-msx test-adam test-zx \
+        test-coco clean

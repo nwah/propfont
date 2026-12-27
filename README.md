@@ -17,19 +17,22 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens.
 | [MSX](#msx) | SCREEN 2, 256x192 | z88dk | 2,750 |
 | [ZX Spectrum](#zx-spectrum) | 256x192 | z88dk | 3,010 |
 | [Coleco Adam](#coleco-adam) | graphics mode 2, 256x192 | z88dk | 2,730 |
+| [CoCo](#coco) | PMODE 4, 256x192 | cmoc | 2,080 |
 
 The speeds are what the demos show with the same narrow 11-row font (4 pixels a
 character on average), in PF_COPY with the screen on. They were measured in
-emulators: an NTSC 800XL, an enhanced IIe, an MSX1 at 60 Hz, a 48K Spectrum and
-an Adam.
+emulators: an NTSC 800XL, an enhanced IIe, an MSX1 at 60 Hz, a 48K Spectrum,
+an Adam and an NTSC CoCo 2 at 0.89 MHz.
 
 ## Build
 
     make                 # every library, and the Atari's demo.xex, hello.xex and intl.xex
-    make TARGET=atari    # only build/propfont-atari.lib (or apple2, msx, zx, adam)
+    make TARGET=atari    # only build/propfont-atari.lib (or apple2, msx, zx, adam, coco)
 
 Needs cc65 on `PATH` for the Atari and Apple II, and z88dk for the MSX, ZX
-Spectrum and Adam (skipped without it). The tests and font tools also need Python 3. Each
+Spectrum and Adam (skipped without it). The CoCo needs cmoc and lwtools: `make` skips it
+if they are not on `PATH`, but `make TARGET=coco` also finds them in the
+[defoogi](https://github.com/FozzTexx/defoogi) container. The tests and font tools also need Python 3. Each
 machine has a demo that takes your font (8-12 rows, ASCII), and a test that
 compares random drawings with a model.
 
@@ -41,7 +44,7 @@ From C, on any of the machines:
     pf_set_font(font);
     pf_draw(x, y, "Hello");
 
-The header is `propfont.h`, in `src/cc65` or `src/z88dk`. It adapts to the
+The header is `propfont.h`, in `src/cc65`, `src/z88dk` or `src/cmoc`. It adapts to the
 compiler's target, and `PF_SCREEN_WIDTH` and `PF_SCREEN_HEIGHT` give the size of the
 screen. For assembly there is a `propfont.inc` next to it. The [API
 reference](#api-reference) explains each function.
@@ -63,7 +66,7 @@ No fonts are included. Get one as a `.pf` file, then convert it if your machine 
    |---|---|---|
    | Atari 8-bit | `.pf` | none, use it as it is |
    | Apple II | `.pf7` | `python3 tools/pf7.py IN.pf OUT.pf7` |
-   | MSX, ZX Spectrum, Coleco Adam | `.pfc` | `python3 tools/pfcol.py IN.pf OUT.pfc` |
+   | MSX, ZX Spectrum, Coleco Adam, CoCo | `.pfc` | `python3 tools/pfcol.py IN.pf OUT.pfc` |
 
    The demos' make rules do this step themselves: give them the `.pf`.
 
@@ -71,7 +74,7 @@ No fonts are included. Get one as a `.pf` file, then convert it if your machine 
    address to `pf_set_font`.
 
 To try the library without a font file, make a font at run time from the machine's own
-8x8 characters with [`pf_from_charset`](#fonts) (not on the Apple II).
+8x8 characters with [`pf_from_charset`](#fonts) (not on the Apple II or CoCo).
 
 [`tools/README.md`](tools/README.md) has all the options of the font tools, and
 [`docs/font-format.md`](docs/font-format.md) describes the formats, for making fonts in
@@ -88,7 +91,7 @@ the same names; how to call them is [below](#from-assembly).
   - [`pf_set_stride`](#pf_set_stride): set the length of a screen line (Atari)
 - [Fonts](#fonts)
   - [`pf_set_font`](#pf_set_font): choose the font
-  - [`pf_from_charset`](#pf_from_charset): make a font from 8x8 characters (not on the Apple II)
+  - [`pf_from_charset`](#pf_from_charset): make a font from 8x8 characters (not on the Apple II or CoCo)
   - [`pf_from_full_charset`](#pf_from_full_charset): the same, from a whole 2K character set (MSX)
   - [`pf_from_intl_charset`](#pf_from_intl_charset): the same, from an international character set (Atari)
 - [Drawing](#drawing)
@@ -97,7 +100,7 @@ the same names; how to call them is [below](#from-assembly).
   - [`pf_set_clip`](#pf_set_clip): set the clip rectangle
 - [Measuring](#measuring)
   - [`pf_text_width`](#pf_text_width): get the width of a string
-  - [`pf_line`](#pf_line): get the address of a screen line (Atari and Apple II)
+  - [`pf_line`](#pf_line): get the address of a screen line (Atari, Apple II and CoCo)
 
 ### Setup
 
@@ -117,6 +120,7 @@ nothing is drawn.
 | Apple II | `(void *)0x2000` or `(void *)0x4000`, the two hi-res pages |
 | MSX | `PF_SCREEN`, the pattern table in VRAM ($0000); $2000 also works |
 | Coleco Adam | `PF_SCREEN`, the pattern table in VRAM ($0000) |
+| CoCo | the address given to `pmode(4, ...)`, for example `(void *)0x0E00` |
 | ZX Spectrum | `PF_SCREEN` ($4000), or $C000 for a 128's second screen |
 
 <a id="pf_set_screen"></a>
@@ -148,7 +152,7 @@ void pf_set_font(const void *font);
 Chooses the font for drawing and measuring. Call it after `pf_init`. The font isn't
 copied, so keep it in memory, unmoved, while you use it. It isn't checked either. It
 must be in the machine's own format: `.pf` on the Atari, `.pf7` on the Apple II,
-`.pfc` on the MSX, ZX Spectrum and Adam.
+`.pfc` on the MSX, ZX Spectrum, Adam and CoCo.
 
 <a id="pf_from_charset"></a>
 
@@ -156,7 +160,7 @@ must be in the machine's own format: `.pf` on the Atari, `.pf7` on the Apple II,
 void pf_from_charset(void *font, const void *charset);
 ```
 
-*Not on the Apple II.* Makes a proportional font from 8x8 characters: it trims the blank columns of each and
+*Not on the Apple II or CoCo.* Makes a proportional font from 8x8 characters: it trims the blank columns of each and
 adds one on the right where there is room. `font` is a buffer of `PF_CHARSET_SIZE`
 (868) bytes for the result. It doesn't select the font: call `pf_set_font` next.
 
@@ -231,7 +235,7 @@ void pf_set_clip(unsigned left, unsigned top, unsigned right, unsigned bottom);
 
 Limits drawing to a rectangle, in pixels. `right` and `bottom` are just outside it, so
 the whole screen is `pf_set_clip(0, 0, PF_SCREEN_WIDTH, PF_SCREEN_HEIGHT)`. It must lie
-on the screen. An empty rectangle draws nothing. (On the Atari and Apple II, `top` and
+on the screen. An empty rectangle draws nothing. (On the Atari, Apple II and CoCo, `top` and
 `bottom` are `unsigned char`.)
 
 ### Measuring
@@ -256,7 +260,7 @@ Nothing is drawn by measuring, and the clip rectangle doesn't matter.
 unsigned char *pf_line(unsigned char y);
 ```
 
-*Atari and Apple II.* Returns the address of a screen line, 0-191, for drawing other things yourself.
+*Atari, Apple II and CoCo.* Returns the address of a screen line, 0-191, for drawing other things yourself.
 
 ### From assembly
 
@@ -274,6 +278,8 @@ unsigned char *pf_line(unsigned char y);
 | `pf_set_clip` | the `pf_clip_` variables | the `pf_clip_` variables |
 | `pf_text_width` | `pf_str` = text; returns A (low), X (high) | HL = text; returns HL |
 | `pf_line` | A = line; returns A (low), X (high) | – |
+
+On the CoCo, see [its section](#coco).
 
 - On the 6502, `pf_ptr`, `pf_str`, `pf_x` and `pf_y` are words in zero page. Every
   routine destroys A, X and Y. The parameters can change too, so set them for each call.
@@ -297,8 +303,9 @@ height. Clipping costs little: only the bytes at the left and right edges are
 masked. A glyph wider than a screen byte is a chain of pieces, checked for only
 when a glyph fills a byte.
 
-There are two cores, `src/cc65/propfont.s` for the 6502 and `src/z88dk/propfont.asm`
-for the Z80. What depends on a machine's screen is in its `screen.inc`, in
+There are three cores: `src/cc65/propfont.s` for the 6502, `src/z88dk/propfont.asm`
+for the Z80 and `src/cmoc/propfont.asm` for the 6809, which shifts with `MUL` as well as
+tables. For the first two, what depends on a machine's screen is in its `screen.inc`, in
 `src/atari`, `src/apple2`, `src/msx`, `src/zx` and `src/adam`. The demos are in `demos`, laid out the same
 way.
 
@@ -586,3 +593,52 @@ itself would spoil the drawing, as on the MSX.
 
 The demo's speed is from openMSX, set up as an Adam, with a wait state for every opcode
 as on the ColecoVision. It has not been run on a real machine.
+
+## CoCo
+
+![The CoCo demo](docs/images/demo-coco.png)
+
+    make TARGET=coco             # build/libpropfont-coco.a
+    make cocodemo FONT=file.pf   # build/fontdemo-coco.bin, for LOADM and EXEC
+    make test-coco               # 480 random drawings in XRoar
+
+    cmoc -Isrc/cmoc ... program.c -Lbuild -lpropfont-coco
+
+It draws in PMODE 4:
+
+    #define SCREEN ((unsigned char *)0x0E00)
+
+    initCoCoSupport();
+    pmode(4, SCREEN);
+    pcls(0);
+    screen(1, 1);
+    pf_init(SCREEN);
+    pf_set_font(font);
+    pf_draw(8, 8, "Hello");
+
+- Fonts are converted by `tools/pfcol.py`. `demos/coco/demo_font.asm` shows how to link one in.
+- There is no `pf_from_charset`: the CoCo 1 and 2 have no characters in ROM that a program
+  can read. There is no `pf_set_stride` either, and the CoCo 3's own graphics modes are not
+  supported.
+- Uses about 3.5K for the code, and 2.3K of RAM for tables and variables.
+- The code has absolute addresses, so don't load the program with an offset (`LOADM"X",n`).
+- From assembly, include `src/cmoc/propfont.inc` and assemble with
+  `lwasm --format=obj`. Parameters are in registers: for `pf_draw`, D = x, Y = y and
+  X = text. Routines keep Y, U, S and DP.
+- `pf_draw` uses its own direct page with interrupts on. BASIC's interrupt handlers set DP
+  themselves; if you write your own, it must not count on DP being 0.
+
+Measured in XRoar, on a CoCo 2 with the screen on, which takes no cycles from the CPU:
+
+| Mode | Rows | Cycles | Chars/sec |
+|---|---|---|---|
+| PF_COPY | 8 | 357 | 2,510 |
+| PF_COPY | 9 | 387 | 2,310 |
+| PF_COPY | 11 | 445 | 2,010 |
+| PF_COPY | 16 | 597 | 1,500 |
+| PF_INVERT | 9 | 397 | 2,250 |
+| PF_OR, PF_XOR | 9 | 414 | 2,160 |
+| PF_ERASE | 9 | 426 | 2,100 |
+| PF_COPY, 12-pixel glyphs | 9 | 840 | 1,070 |
+
+It has not been run on a real machine.

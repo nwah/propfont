@@ -103,16 +103,18 @@ the widths and of each row into the drawing code. So:
 - For the MSX's character sets, use `pf_from_full_charset` (a buffer of
   `PF_FULL_CHARSET_SIZE`, 2,299 bytes: characters 1-255) or `macfont.py --propfont --msx SET`.
 
-## MSX, ZX Spectrum and Coleco Adam: .pfc
+## MSX, ZX Spectrum, Coleco Adam and CoCo: .pfc
 
-The Z80 library uses the same header and widths, but stores the glyph data by
+The Z80 and 6809 libraries use the same header and widths, but store the glyph data by
 glyph: all rows of glyph 0, then all rows of glyph 1. Row `r` of glyph `g` is at
 `header + P + g * height + r`. `tools/pfcol.py IN.pf OUT.pfc` converts a font, and
 `make zxdemo` and `make msxdemo` do it for you. The file size is the same.
 
-Pass the font's address in HL to `pf_set_font`. It copies the widths and builds a
+On the Z80, pass the font's address in HL to `pf_set_font`. It copies the widths and builds a
 table of glyph addresses in the work RAM; the glyph data is still read from the
 font itself, so that must stay in memory too.
+
+On the CoCo, pass it in X. Nothing is copied, so the whole font must stay in memory.
 
 ## Apple II: .pf7
 

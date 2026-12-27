@@ -6,7 +6,7 @@ Python 3 scripts that make fonts for propfont.
 |---|---|---|
 | [`macfont.py`](#macfontpy) | Classic Mac bitmap fonts to `.pf` | Pillow 10.1 or later |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
-| [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum and Adam | – |
+| [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
 
 The Atari uses `.pf` files as they are. [`docs/font-format.md`](../docs/font-format.md)
 describes all three formats.
