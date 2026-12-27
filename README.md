@@ -82,7 +82,26 @@ other ways.
 The C functions, the same on every machine unless noted. The assembly routines have
 the same names; how to call them is [below](#from-assembly).
 
+- [Setup](#setup)
+  - [`pf_init`](#pf_init): start up, and choose the screen
+  - [`pf_set_screen`](#pf_set_screen): draw on another screen
+  - [`pf_set_stride`](#pf_set_stride): set the length of a screen line (Atari)
+- [Fonts](#fonts)
+  - [`pf_set_font`](#pf_set_font): choose the font
+  - [`pf_from_charset`](#pf_from_charset): make a font from 8x8 characters (not on the Apple II)
+  - [`pf_from_full_charset`](#pf_from_full_charset): the same, from a whole 2K character set (MSX)
+  - [`pf_from_intl_charset`](#pf_from_intl_charset): the same, from an international character set (Atari)
+- [Drawing](#drawing)
+  - [`pf_draw`](#pf_draw): draw a string
+  - [`pf_set_mode`](#pf_set_mode): set the drawing mode
+  - [`pf_set_clip`](#pf_set_clip): set the clip rectangle
+- [Measuring](#measuring)
+  - [`pf_text_width`](#pf_text_width): get the width of a string
+  - [`pf_line`](#pf_line): get the address of a screen line (Atari and Apple II)
+
 ### Setup
+
+<a id="pf_init"></a>
 
 ```c
 void pf_init(void *screen);
@@ -100,12 +119,16 @@ nothing is drawn.
 | Coleco Adam | `PF_SCREEN`, the pattern table in VRAM ($0000) |
 | ZX Spectrum | `PF_SCREEN` ($4000), or $C000 for a 128's second screen |
 
+<a id="pf_set_screen"></a>
+
 ```c
 void pf_set_screen(void *screen);
 ```
 
 Draws on another screen from now on, for example a hidden page. The font, mode and
 clip rectangle stay as they are, and it is much quicker than `pf_init`.
+
+<a id="pf_set_stride"></a>
 
 ```c
 void pf_set_stride(unsigned char bytes_per_line);
@@ -116,6 +139,8 @@ after it. It doesn't change the clip rectangle.
 
 ### Fonts
 
+<a id="pf_set_font"></a>
+
 ```c
 void pf_set_font(const void *font);
 ```
@@ -124,6 +149,8 @@ Chooses the font for drawing and measuring. Call it after `pf_init`. The font is
 copied, so keep it in memory, unmoved, while you use it. It isn't checked either. It
 must be in the machine's own format: `.pf` on the Atari, `.pf7` on the Apple II,
 `.pfc` on the MSX, ZX Spectrum and Adam.
+
+<a id="pf_from_charset"></a>
 
 ```c
 void pf_from_charset(void *font, const void *charset);
@@ -140,6 +167,8 @@ adds one on the right where there is room. `font` is a buffer of `PF_CHARSET_SIZ
 | ZX Spectrum | characters 32-127, 768 bytes; the ROM's are at $3D00 |
 | Coleco Adam | characters 32-127, 768 bytes, for example z88dk's `font_8x8_coleco_adam_system` |
 
+<a id="pf_from_full_charset"></a>
+
 ```c
 void pf_from_full_charset(void *font, const void *charset);
 ```
@@ -148,6 +177,8 @@ void pf_from_full_charset(void *font, const void *charset);
 It makes characters 1-255, whatever the machine has there. `font` is a buffer of
 `PF_FULL_CHARSET_SIZE` (2,299) bytes. See [International characters on the
 MSX](#international-characters-on-the-msx).
+
+<a id="pf_from_intl_charset"></a>
 
 ```c
 void pf_from_intl_charset(void *font, const void *charset);
@@ -159,6 +190,8 @@ See [International characters](#international-characters).
 
 ### Drawing
 
+<a id="pf_draw"></a>
+
 ```c
 void pf_draw(int x, int y, const char *text);
 ```
@@ -169,6 +202,8 @@ clip rectangle is drawn. The text stays on one line, and characters that aren't 
 the font are skipped, control characters included. (In a font made by
 `pf_from_intl_charset`, `pf_from_full_charset` or `macfont.py --international`, codes
 1-31 are characters.)
+
+<a id="pf_set_mode"></a>
 
 ```c
 void pf_set_mode(unsigned char mode);
@@ -188,6 +223,8 @@ The background is the box around the text: as wide as `pf_text_width` says, and 
 high as the font. PF_COPY is the fastest. Drawing the same text twice with PF_XOR
 restores the screen.
 
+<a id="pf_set_clip"></a>
+
 ```c
 void pf_set_clip(unsigned left, unsigned top, unsigned right, unsigned bottom);
 ```
@@ -198,6 +235,8 @@ on the screen. An empty rectangle draws nothing. (On the Atari and Apple II, `to
 `bottom` are `unsigned char`.)
 
 ### Measuring
+
+<a id="pf_text_width"></a>
 
 ```c
 unsigned pf_text_width(const char *text);
@@ -210,6 +249,8 @@ pf_draw((PF_SCREEN_WIDTH - pf_text_width(text)) / 2, y, text);
 ```
 
 Nothing is drawn by measuring, and the clip rectangle doesn't matter.
+
+<a id="pf_line"></a>
 
 ```c
 unsigned char *pf_line(unsigned char y);
