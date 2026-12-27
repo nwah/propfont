@@ -1,0 +1,139 @@
+# The .pf font format
+
+A `.pf` file is a 1-bit-per-pixel proportional font, stored exactly as the Atari
+renderer uses it. There is no magic number, checksum or compression, and every
+field is one byte. The library doesn't check a font, so a bad file draws garbage.
+
+## Layout
+
+| Part | Size | Contents |
+|---|---|---|
+| Header | 4 bytes (5 if wide) | see below |
+| Widths | P bytes | width of each glyph in pixels, 0-8 |
+| Rows | height x P bytes | top row first; one byte per glyph in each row |
+
+| Header byte | Meaning |
+|---|---|
+| 0 | Height in rows, 1-16. Bit 7 set means a wide font |
+| 1 | Character code of the first glyph (32 for a font that starts at space) |
+| 2 | Number of glyphs, 1-255 |
+| 3 | Ascent: rows above the baseline. For your own layout; the library ignores it |
+| 4 | Wide fonts only: number of extra pieces, 1-113 |
+
+P is the number of glyphs, plus the extra pieces in a wide font. It is at most 255.
+The file is `header + P * (height + 1)` bytes: 868 for 96 glyphs of 8 rows.
+
+- Bit 7 of a glyph byte is its leftmost pixel. Bits past the glyph's width must be 0.
+- The width includes the gap to the next letter; the renderer adds none.
+- Glyphs cover consecutive character codes. A code missing from the middle gets
+  width 0. Codes outside the font are skipped, and 0 ends a string.
+
+## Rows, not glyphs
+
+The bytes are grouped by row: row 0 of every glyph, then row 1 of every glyph, and
+so on. Row `r` of glyph `g` is at `header + P + r * P + g`.
+
+That suits the 6502. Each row starts at a fixed address, so with the glyph number
+in X, one `ldy row,x` per row fetches the pixels, with no multiplying or pointers.
+It is also why P can't exceed 255.
+
+## Example
+
+A 5-row font holding only `A` and `B`, both 3 pixels plus a gap (16 bytes):
+
+    05 41 02 05     height 5, first character $41, 2 glyphs, ascent 5
+    04 04           widths of A and B
+    40 C0           row 0:  .#..  ##..
+    A0 A0           row 1:  #.#.  #.#.
+    E0 C0           row 2:  ###.  ##..
+    A0 A0           row 3:  #.#.  #.#.
+    A0 C0           row 4:  #.#.  ##..
+
+## Glyphs wider than 8 pixels
+
+A wide glyph is cut into 8-pixel pieces, left to right. Its first piece is in the
+glyph's own column; the others are in extra columns after the last glyph.
+
+- A width byte of `136 + k` means "8 pixels, then continue with extra piece k",
+  which is column `count + k`.
+- The last piece has an ordinary width, 1-8.
+
+A 12-pixel glyph using extra piece 0 has 136 as its own width, and 4 as the width
+in column `count`. A glyph can be up to 255 pixels wide.
+
+## Loading on the Atari
+
+The library doesn't read files: get the whole font into memory, then pass its
+address to `pf_set_font`. Call `pf_init` first, as it clears the current font.
+
+Built into the program, from assembly:
+
+    font:   .incbin "font.pf"
+
+            lda #<font
+            sta pf_ptr
+            lda #>font
+            sta pf_ptr+1
+            jsr pf_set_font
+
+From C, read the file into a buffer or link it in the same way, then call
+`pf_set_font(font)`.
+
+`pf_set_font` copies no font data. It reads the header, then writes the address of
+the widths and of each row into the drawing code. So:
+
+- The font must stay in memory, unmoved, while it is in use. If it is in banked
+  memory, its bank must be switched in when you draw or measure text.
+- It can be at any address, in RAM or ROM. No alignment is needed.
+- Several fonts can be in memory at once; call `pf_set_font` to switch.
+
+## Making a font
+
+- `pf_from_charset` builds one at run time from a 1K Atari character set, in a
+  buffer of `PF_CHARSET_SIZE` (868) bytes: 96 glyphs from character 32, 8 rows.
+  It trims blank columns and adds a 1-pixel gap where there is room.
+- `python3 tools/macfont.py --propfont FILE` converts classic Mac bitmap fonts,
+  printable ASCII only. It needs Pillow. `--gap N` sets a minimum gap between letters.
+
+## MSX, ZX Spectrum and Coleco Adam: .pfc
+
+The Z80 library uses the same header and widths, but stores the glyph data by
+glyph: all rows of glyph 0, then all rows of glyph 1. Row `r` of glyph `g` is at
+`header + P + g * height + r`. `tools/pfcol.py IN.pf OUT.pfc` converts a font, and
+`make zxdemo` and `make msxdemo` do it for you. The file size is the same.
+
+Pass the font's address in HL to `pf_set_font`. It copies the widths and builds a
+table of glyph addresses in the work RAM; the glyph data is still read from the
+font itself, so that must stay in memory too.
+
+## Apple II: .pf7
+
+The hi-res screen has 7 pixels in a byte, the leftmost in bit 0, so its fonts do
+too. The header, the widths and the order of the rows are as in a `.pf` font, with
+these differences:
+
+- Bit 0 of a glyph byte is its leftmost pixel, and bit 7 is always 0. Bits at or
+  past the glyph's width must be 0.
+- An ordinary width is 0-7. Glyphs wider than 7 pixels are cut into 7-pixel pieces.
+- A width byte of `135 + k` means "7 pixels, then continue with extra piece k", in
+  column `count + k`. The last piece has a width of 1-7.
+
+The example font above becomes (still 16 bytes):
+
+    05 41 02 05     the same header
+    04 04           the same widths
+    02 03           row 0:  .#..  ##..
+    05 05           row 1:  #.#.  #.#.
+    07 03           row 2:  ###.  ##..
+    05 05           row 3:  #.#.  #.#.
+    05 03           row 4:  #.#.  ##..
+
+`python3 tools/pf7.py IN.pf OUT.pf7` converts a font, and `make apple2demo` does it
+for you. An 8-pixel glyph becomes two pieces, of 7 pixels and 1, so a font that is
+not wide as a `.pf` can be wide as a `.pf7`, with the fifth header byte and a larger
+file. The limits are the same, 113 extra pieces and 255 columns in all; the
+converter stops with "too many wide glyphs" if a font exceeds them.
+
+Loading works as on the Atari: `pf_set_font` copies no font data, and the font must
+stay in memory while it is in use. The two formats can't be told apart by their
+contents, so a `.pf` font passed by mistake draws garbage.

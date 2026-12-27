@@ -1,0 +1,152 @@
+# propfont: proportional text for the Atari 8-bit, Apple II, MSX, ZX Spectrum and Coleco Adam.
+# make builds everything that the installed compilers can: cc65 for atari and apple2,
+# z88dk for msx, zx and adam. make TARGET=zx (or another) builds only that library, as
+# build/propfont-$(TARGET).lib. Its header is src/cc65/propfont.h or src/z88dk/propfont.h.
+BUILD   = build
+TARGETS = atari apple2
+ZTARGETS = msx zx adam
+LIB     = $(BUILD)/propfont-atari.lib
+A2      = $(BUILD)/apple2
+A2LIB   = $(BUILD)/propfont-apple2.lib
+CORE    = src/cc65
+ZCORE   = src/z88dk
+
+ifdef TARGET
+ifeq ($(filter $(TARGET),$(TARGETS) $(ZTARGETS)),)
+$(error TARGET must be one of: $(TARGETS) $(ZTARGETS))
+endif
+all: $(BUILD)/propfont-$(TARGET).lib
+else
+all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(A2LIB)
+ifneq ($(shell command -v z88dk-z80asm),)
+all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib)
+endif
+endif
+
+# A library is the shared core and the target's own pf_*.s
+define library
+$(BUILD)/$(1)/%.o: $(CORE)/%.s $(CORE)/propfont.inc src/$(1)/screen.inc
+	@mkdir -p $$(@D)
+	ca65 -t $(1) -I $(CORE) -o $$@ $$<
+$(BUILD)/$(1)/%.o: src/$(1)/%.s $(CORE)/propfont.inc
+	@mkdir -p $$(@D)
+	ca65 -t $(1) -I $(CORE) -o $$@ $$<
+$(BUILD)/propfont-$(1).lib: $(patsubst %.s,$(BUILD)/$(1)/%.o,$(notdir $(wildcard src/$(1)/pf_*.s $(CORE)/*.s)))
+	rm -f $$@
+	ar65 a $$@ $$^
+endef
+$(foreach target,$(TARGETS),$(eval $(call library,$(target))))
+
+# The z88dk ones, with the names that zcc defines for the targets
+MACHINE_msx = __MSX__
+MACHINE_zx  = __SPECTRUM__
+MACHINE_adam = __ADAM__
+$(ZTARGETS:%=$(BUILD)/propfont-%.lib): $(BUILD)/propfont-%.lib: $(wildcard $(ZCORE)/p*.asm) $(ZCORE)/propfont.inc $(ZCORE)/screen2.inc src/%/screen.inc
+	@mkdir -p $(BUILD)/$*
+	z88dk-z80asm -x=$@ -O=$(BUILD)/$* -D$(MACHINE_$*) -I$(ZCORE) $(filter %.asm,$^)
+
+$(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
+	ca65 -t atari -I $(CORE) -o $(BUILD)/demo.o demos/atari/demo.s
+	ld65 -C demos/atari/demo.cfg -m $(BUILD)/demo.map -o $@ $(BUILD)/demo.o $(LIB)
+
+# GR.8 needs 8K at the top of memory, where cc65 would put its stack.
+$(BUILD)/hello.xex: demos/atari/hello.c $(CORE)/propfont.h $(LIB)
+	cl65 -t atari -O -I $(CORE) -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ --obj-path $(BUILD) demos/atari/hello.c $(LIB)
+	@rm -f demos/atari/hello.o
+
+# The demo with another font: make fontdemo FONT=file.pf (8-12 rows, ASCII)
+fontdemo: $(LIB)
+	@test -f "$(FONT)" || { echo "usage: make fontdemo FONT=file.pf"; exit 1; }
+	@mkdir -p $(BUILD)/fontdemo
+	cp "$(FONT)" $(BUILD)/fontdemo/font.pf
+	ca65 -t atari -I $(CORE) --bin-include-dir $(BUILD)/fontdemo -D FONTFILE \
+	  -D LH=$$(( $$(od -An -tu1 -N1 $(BUILD)/fontdemo/font.pf) & 127 )) -o $(BUILD)/fontdemo/demo.o demos/atari/demo.s
+	ld65 -C demos/atari/demo.cfg -o $(BUILD)/fontdemo.xex $(BUILD)/fontdemo/demo.o $(LIB)
+
+# A line in each of several fonts: make sizesdemo FONTS="one.pf two.pf" (no spaces in names)
+# There is room for about 22K of fonts. It loads at $1D00, just above DOS 2.5.
+sizesdemo: $(LIB)
+	@test -n "$(FONTS)" || { echo 'usage: make sizesdemo FONTS="one.pf two.pf"'; exit 1; }
+	@mkdir -p $(BUILD)/sizes
+	@{ printf '.export _fonts, _names\n.rodata\n'; n=0; list=; \
+	  for f in $(FONTS); do \
+	    cp "$$f" $(BUILD)/sizes/$$n.pf || exit 1; \
+	    echo "f$$n: .incbin \"$$n.pf\""; \
+	    echo "n$$n: .byte \"$$(basename "$$f" .pf | tr '_-' '  ')\", 0"; \
+	    list="$$list $$n"; n=$$((n+1)); \
+	  done; \
+	  echo "_fonts:"; for n in $$list; do echo "  .addr f$$n"; done; echo "  .addr 0"; \
+	  echo "_names:"; for n in $$list; do echo "  .addr n$$n"; done; } > $(BUILD)/sizes/fonts.s
+	cl65 -t atari -O --start-addr 0x1D00 -I $(CORE) --bin-include-dir $(BUILD)/sizes --obj-path $(BUILD)/sizes \
+	  -Wl -D,__RESERVED_MEMORY__=0x2000,-D,__STACKSIZE__=0x200 -m $(BUILD)/sizes/map \
+	  -o $(BUILD)/fontdemo-sizes.xex demos/atari/sizes.c $(BUILD)/sizes/fonts.s $(LIB)
+	@rm -f demos/atari/sizes.o $(BUILD)/sizes/fonts.o
+
+# The z88dk demos: make msxdemo, zxdemo or adamdemo FONT=file.pf (8-12 rows, ASCII)
+# $(call zfont,target) makes what the demo includes
+define zfont
+	@test -f "$(FONT)" || { echo "usage: make $(1)demo FONT=file.pf"; exit 1; }
+	python3 tools/pfcol.py "$(FONT)" $(BUILD)/$(1)/font.pfc
+	echo "    defc LH = $$(( $$(od -An -tu1 -N1 $(BUILD)/$(1)/font.pfc) & 127 ))" > $(BUILD)/$(1)/build.inc
+endef
+# $(call zdemo,target,address) makes build/target/app.bin
+define zdemo
+	$(call zfont,$(1))
+	z88dk-z80asm -b -m -r=$(2) -D$(MACHINE_$(1)) -I$(ZCORE) -I$(BUILD)/$(1) -O=$(BUILD)/$(1) -o=app.bin \
+	  -L$(BUILD) -lpropfont-$(1) demos/z88dk/demo.asm
+endef
+
+# A 16K cartridge
+msxdemo: $(BUILD)/propfont-msx.lib
+	$(call zdemo,msx,0xD400)
+	z88dk-z80asm -b -r=0x4000 -I$(BUILD)/msx -O=$(BUILD)/msx -o=demo.rom demos/msx/rom.asm
+	cp $(BUILD)/msx/demo.rom $(BUILD)/fontdemo-msx.rom
+
+# A tape
+zxdemo: $(BUILD)/propfont-zx.lib
+	$(call zdemo,zx,0x8000)
+	z88dk-appmake +zx -b $(BUILD)/zx/app.bin --org 32768 --blockname propfont -o $(BUILD)/fontdemo-zx.tap
+
+# A tape image that boots
+adamdemo: $(BUILD)/propfont-adam.lib
+	$(call zfont,adam)
+	zcc +coleco -subtype=adam -Ca-D__ADAM__ -Ca-I$(ZCORE) -Ca-I$(BUILD)/adam -L$(BUILD) -lpropfont-adam -m -create-app \
+	  -o $(BUILD)/adam/demo demos/z88dk/demo.asm
+	cp $(BUILD)/adam/demo.ddp $(BUILD)/fontdemo-adam.ddp
+
+# The Apple II demo, for a ProDOS disk: make apple2demo FONT=file.pf (8-12 rows, ASCII)
+# It starts at $4000, above the hi-res screen.
+A2DEMO = demos/apple2/demo.c demos/apple2/demo_font.s demos/apple2/demo_frame.s
+apple2demo: $(A2LIB)
+	@test -f "$(FONT)" || { echo "usage: make apple2demo FONT=file.pf"; exit 1; }
+	python3 tools/pf7.py "$(FONT)" $(A2)/font.pf7
+	cl65 -t apple2 -C src/apple2/propfont.cfg -O --start-addr 0x4000 -I $(CORE) --bin-include-dir $(A2) --obj-path $(A2) \
+	  -Ln $(A2)/demo.lbl -o $(BUILD)/fontdemo-apple2.a2s $(A2DEMO) $(A2LIB)
+	@rm -f $(addsuffix .o,$(basename $(A2DEMO)))
+
+# The version is in each header, as they are copied on their own. This checks that they agree.
+version:
+	@for f in $(CORE)/propfont.h $(CORE)/propfont.inc $(ZCORE)/propfont.h $(ZCORE)/propfont.inc; do \
+	  echo $$(sed -nE 's/.*PF_VERSION_(MAJOR|MINOR|PATCH) *=? *([0-9]+).*/\2/p' $$f) | tr ' ' .; \
+	  sed -nE 's/.*PF_VERSION  *"(.*)".*/\1/p' $$f; \
+	done | sort -u | { read v; if read other; then echo "versions differ: $$v, $$other"; exit 1; fi; echo $$v; }
+
+test:
+	python3 tests/run.py
+
+test-apple2:
+	python3 tests/run_apple2.py
+
+test-msx:
+	python3 tests/run_msx.py
+
+test-adam:
+	python3 tests/run_adam.py
+
+test-zx:
+	python3 tests/run_zx.py
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all version fontdemo sizesdemo msxdemo zxdemo adamdemo apple2demo test test-apple2 test-msx test-adam test-zx clean

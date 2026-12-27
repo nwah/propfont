@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Draw random strings with the library in sim65 and compare every pixel with a
+plain model; then time typical text. Usage: run.py [seed]"""
+import os, random, re, subprocess, sys
+from multiprocessing import Pool
+here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
+out = os.path.join(root, 'build', 'tests'); os.makedirs(out, exist_ok=True)
+LINES, W = 64, 320
+SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+rnd = random.Random(SEED)
+
+def font(height, first, count, wide=False):
+    widths = [rnd.choice([0, 1, 2, 3, 4, 5, 5, 6, 6, 7, 8]) for _ in range(count)]
+    if wide:                    # about 1 in 6 glyphs, while the extra pieces fit
+        extra, most = 0, min(113, 255 - count)
+        for g in range(count):
+            w = rnd.randrange(9, 41)
+            if rnd.random() < 1 / 6 and extra + (w - 1) // 8 <= most:
+                widths[g] = w; extra += (w - 1) // 8
+    rows = [[rnd.getrandbits(w) if w else 0 for w in widths] for _ in range(height)]
+    return dict(h=height, first=first, count=count, w=widths, rows=rows)
+
+def font_bytes(f):
+    """Old format, or the wide one if any glyph is over 8 pixels. A row is an
+    int as wide as its glyph; pieces are 8 pixels, the extra ones at the end."""
+    count, widths, extra = f['count'], [], []
+    rows = [([], []) for _ in range(f['h'])]
+    for g, w in enumerate(f['w']):
+        n = max(1, (w + 7) // 8); link = len(extra)
+        pieces = [136 + link + i for i in range(n - 1)] + [w - 8 * (n - 1)]
+        widths.append(pieces[0]); extra += pieces[1:]
+        for row, (own, more) in zip(f['rows'], rows):
+            data = (row[g] << (8 * n - w)).to_bytes(n, 'big')
+            own.append(data[0]); more += data[1:]
+    head = [f['h'], f['first'], count, f['h'] - 1]
+    if extra: head = [f['h'] | 0x80] + head[1:] + [len(extra)]
+    return head + widths + extra + sum((own + more for own, more in rows), [])
+
+def model(case, fonts):
+    mode, l, r, t, b, fi, x, y, text = case; f = fonts[fi]
+    scr = bytearray(((i & 255) ^ ((i >> 8) * 37 + 11)) & 255 for i in range(LINES * 40))
+    total = 0
+    for c in text:
+        g = c - f['first']
+        if not 0 <= g < f['count']: continue
+        for row in range(f['h']):
+            for i in range(f['w'][g]):
+                px, py = x + total + i, y + row
+                if not (l <= px < r and t <= py < b): continue
+                bit = 0x80 >> (px & 7); a = py * 40 + (px >> 3)
+                ink = f['rows'][row][g] >> (f['w'][g] - 1 - i) & 1; was = scr[a] & bit
+                new = [was or ink, ink, not ink, bool(was) != bool(ink), was and not ink][mode]
+                scr[a] = scr[a] & ~bit | (bit if new else 0)
+        total += f['w'][g]
+    return bytes(scr) + bytes([total & 255, total >> 8])
+
+def build(cases, fonts, fill, name):
+    w = lambda v: '%d,%d' % (v & 255, v >> 8 & 255)
+    s = ['cases:']
+    for i, (m, l, r, t, b, fi, x, y, text) in enumerate(cases):
+        s.append(f' .byte {m},{w(l)},{w(r)},{t},{b}\n .addr font{fi}\n .byte {w(x)},{w(y)}\n .addr text{i}')
+    s.append(' .byte $FF')
+    data = [(f'font{i}', font_bytes(f)) for i, f in enumerate(fonts)] + \
+           [(f'text{i}', list(c[8]) + [0]) for i, c in enumerate(cases)]
+    for label, v in data:
+        s.append(label + ':')
+        s += [' .byte ' + ','.join(map(str, v[k:k+32])) for k in range(0, len(v), 32)]
+    d = os.path.join(out, name); os.makedirs(d, exist_ok=True)
+    open(d + '/cases.inc', 'w').write('\n'.join(s) + '\n')
+    subprocess.run(['cl65', '-t', 'sim6502', '-o', d + '/t', '--asm-include-dir', d,
+                    '--asm-include-dir', root + '/src/cc65', '--asm-define', '__ATARI__=1', '--asm-define', f'LINES={LINES}',
+                    '--asm-define', f'FILL={fill}', '--obj-path', d,
+                    here + '/driver.s', root + '/src/cc65/propfont.s'], check=True, cwd=d)
+    return subprocess.run(['sim65', '-c', '-x', '100000000', d + '/t'], capture_output=True).stdout
+
+def random_batch(n):
+    rnd.seed(SEED * 1000 + n)
+    heights = rnd.sample(range(1, 17), 4)
+    fonts = [font(h, rnd.choice([1, 32, 65]), rnd.choice([40, 96, 191]), rnd.random() < .5)
+             for h in heights]
+    cases = []
+    for i in range(48):
+        f = rnd.randrange(4)
+        l, r = sorted(rnd.sample(range(0, W + 1), 2)); t, b = sorted(rnd.sample(range(0, LINES + 1), 2))
+        if rnd.random() < .4: l, r, t, b = 0, W, 0, LINES
+        if rnd.random() < .1: r = min(W, l + rnd.randrange(0, 9))
+        text = bytes(rnd.randrange(1, 256) if rnd.random() < .1 else
+                     fonts[f]['first'] + rnd.randrange(fonts[f]['count']) & 255 or 1
+                     for _ in range(rnd.choice([0, 1, 2, 5, 20, 70, 300])))
+        x = rnd.choice([0, 1, 7, 8, rnd.randrange(-400, 340), rnd.randrange(-20, W)])
+        y = rnd.randrange(-20, LINES + 5)
+        if i % 4 == 3:          # short text over the left or right edge, widest glyphs
+            d = fonts[f]; widest = sorted(range(d['count']), key=d['w'].__getitem__)[-12:]
+            text = bytes(d['first'] + rnd.choice(widest) for _ in range(rnd.randrange(1, 4)))
+            l, r, t, b = 0, W, 0, LINES
+            x = rnd.choice([rnd.randrange(-60, 1), rnd.randrange(W - 60, W + 4)])
+            y = rnd.randrange(0, LINES - d['h'])
+        cases.append((rnd.randrange(5), l, r, t, b, f, x, y, text))
+    got = build(cases, fonts, 1, f'b{n}'); size = LINES * 40 + 2
+    bad = [i for i, c in enumerate(cases) if got[i*size:(i+1)*size] != model(c, fonts)]
+    for i in bad[:3]: print('FAIL batch', n, 'case', i, cases[i][:8], len(cases[i][8]), 'chars')
+    return len(cases), len(bad)
+
+def timing():
+    rnd.seed(5)
+    f = font(9, 32, 96); usual = [4, 6, 5, 6, 5, 5, 6, 5, 6, 5, 7, 5, 6, 3, 5, 6]
+    f['w'] = [usual[i % 16] for i in range(96)]
+    f['rows'] = [[rnd.getrandbits(w) for w in f['w']] for _ in range(9)]
+    text = b'It was the best of times, it was the worst of times, it was'
+    def cycles(cs, f): return int(re.search(rb'(\d+) cycles', build(cs, [f], 0, 'time'))[1])
+    def per_character(mode, s, f):
+        c = lambda n, s: cycles([(mode, 0, W, 0, LINES, 0, 3, 8, s)] * n, f)
+        # pf_text_width runs in the driver too: about 38 cycles a character
+        full = (c(21, s) - c(1, s)) / 20; none = (c(21, b'') - c(1, b'')) / 20
+        return (full - none) / len(s)
+    for name, mode in ('OR', 0), ('COPY', 1), ('INVERT', 2), ('XOR', 3), ('ERASE', 4):
+        print(f'{name:7} {per_character(mode, text, f):5.0f} cycles a character (9 rows, 59 characters)')
+    wide = dict(font(9, 32, 96), w=[12] * 96)
+    wide['rows'] = [[rnd.getrandbits(12) for _ in range(96)] for _ in range(9)]
+    print(f'COPY    {per_character(1, text[:26], wide):5.0f} cycles a 12-pixel character '
+          '(wide font, 9 rows, 26 characters)')
+
+if __name__ == '__main__':
+    with Pool(4) as pool: results = pool.map(random_batch, range(12))
+    n, bad = map(sum, zip(*results))
+    print(f'{n - bad} of {n} random drawings match the model')
+    timing()
+    sys.exit(bad > 0)

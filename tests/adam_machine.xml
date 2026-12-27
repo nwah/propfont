@@ -1,0 +1,32 @@
+<?xml version="1.0" ?>
+<!DOCTYPE msxconfig SYSTEM 'msxconfig2.dtd'>
+<!-- A Coleco Adam as a program sees it once it is running: 64K of RAM, and the VDP's
+     interrupt on the NMI. It has no ROM; run_adam.py loads the program. -->
+<msxconfig>
+  <info>
+    <manufacturer>Coleco</manufacturer>
+    <code>Adam (64K RAM and VDP only)</code>
+    <release_year>1983</release_year>
+    <description>For the propfont tests</description>
+    <type>Coleco</type>
+    <region>us</region>
+  </info>
+  <slotmap>
+    <map page="0" slot="0"/>
+    <map page="1" slot="0"/>
+    <map page="2" slot="0"/>
+    <map page="3" slot="0"/>
+  </slotmap>
+  <devices>
+    <VDP id="VDP">
+      <version>TMS9928A</version>
+      <irq_connected>nmi</irq_connected>
+      <io base="0xA0" num="0x20"/>
+    </VDP>
+    <primary slot="0">
+      <RAM id="Main RAM">
+        <mem base="0x0000" size="0x10000"/>
+      </RAM>
+    </primary>
+  </devices>
+</msxconfig>
