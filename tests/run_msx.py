@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draw random strings with the MSX (SCREEN 2) library in openMSX and compare all
-of VRAM with a plain model after every drawing. Usage: run_msx.py [seed]"""
+of VRAM with a plain model after every drawing; and check the fonts made from 8x8
+characters, in z88dk-ticks. Usage: run_msx.py [seed]"""
 import os, random, re, subprocess, sys
 from multiprocessing import Pool
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
@@ -189,13 +190,42 @@ def batch(n):
     if not done: lines.append(f'batch {n}: all_done not reached (see {d}/openmsx.log)')
     return len(cases), len(bad), fast, done, lines
 
+def charset_test():
+    """pf_from_charset and pf_from_full_charset, on a random character set"""
+    rnd.seed(SEED)
+    sets = [[rnd.getrandbits(8) & rnd.choice([0, 0x18, 0x3C, 0x7E, 0xFF, 0xF0, 0x01])
+             for _ in range(8)] for _ in range(256)]
+    for i in 1, 32, 127, 255: sets[i] = [0] * 8         # empty ones
+    d = os.path.join(out, 'msx-charset'); os.makedirs(d, exist_ok=True)
+    open(d + '/charset.bin', 'wb').write(bytes(sum(sets, [])))
+    for old in 'app.bin', 'ram.bin':
+        if os.path.exists(f'{d}/{old}'): os.remove(f'{d}/{old}')
+    subprocess.run(['z88dk-z80asm', '-b', '-r=0x8000', '-D__MSX__', f'-I{root}/src/z88dk', '-I.', '-O.',
+                    '-o=app.bin', here + '/msx_charset_driver.asm', root + '/src/z88dk/pf_charset.asm'],
+                   cwd=d, check=True)
+    subprocess.run(['z88dk-ticks', '-l', '0x8000', '-pc', '8000', '-end', '0000', '-output', 'ram.bin',
+                    'app.bin'], cwd=d, capture_output=True, timeout=60)
+    ram, good = open(d + '/ram.bin', 'rb').read(), True
+    for first, count, at in (32, 96, 0xC000), (1, 255, 0xD000):
+        widths, glyphs = [], []
+        for c in sets[first:first + count]:
+            used = [i for i in range(8) if any(row & 0x80 >> i for row in c)]
+            left = used[0] if used else 0
+            widths.append(min(used[-1] - left + 2, 8) if used else 4)
+            glyphs += [row << left & 255 for row in c]
+        want = bytes([8, first, count, 7] + widths + glyphs + [0x55])     # and nothing after it
+        good = good and ram[at:at + len(want)] == want
+    print('fonts from character sets', 'match' if good else 'FAIL: differ from', 'the model')
+    return good
+
 def main():
+    good = NAME != 'msx' or charset_test()      # run_adam.py comes here too
     with Pool(4) as pool: results = pool.map(batch, range(BATCHES))
     for r in results:
         for line in r[4]: print(line)
     n, bad, fast = (sum(r[i] for r in results) for i in range(3))
     print(f'{n - bad} of {n} random drawings match the model')
     print(f'{fast} too-fast VRAM accesses')
-    sys.exit(bad > 0 or fast > 0 or not all(r[3] for r in results))
+    sys.exit(not good or bad > 0 or fast > 0 or not all(r[3] for r in results))
 
 if __name__ == '__main__': main()

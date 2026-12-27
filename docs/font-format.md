@@ -27,6 +27,7 @@ The file is `header + P * (height + 1)` bytes: 868 for 96 glyphs of 8 rows.
 - The width includes the gap to the next letter; the renderer adds none.
 - Glyphs cover consecutive character codes. A code missing from the middle gets
   width 0. Codes outside the font are skipped, and 0 ends a string.
+- After code 255 comes 0, so a font can start at 192, for example, and go on to ASCII.
 
 ## Rows, not glyphs
 
@@ -98,6 +99,9 @@ the widths and of each row into the drawing code. So:
   `PF_INTL_CHARSET_SIZE`, 1,156 bytes) or `macfont.py --propfont --international`. These
   fonts start at character 1 and have á, code 0 in that set, as character 128, because 0
   ends a string.
+
+- For the MSX's character sets, use `pf_from_full_charset` (a buffer of
+  `PF_FULL_CHARSET_SIZE`, 2,299 bytes: characters 1-255) or `macfont.py --propfont --msx SET`.
 
 ## MSX, ZX Spectrum and Coleco Adam: .pfc
 

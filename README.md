@@ -130,6 +130,13 @@ adds one on the right where there is room. `font` is a buffer of `PF_CHARSET_SIZ
 | ZX Spectrum | characters 32-127, 768 bytes; the ROM's are at $3D00 |
 | Coleco Adam | characters 32-127, 768 bytes, for example z88dk's `font_8x8_coleco_adam_system` |
 
+**`void pf_from_full_charset(void *font, const void *charset)`** (MSX only)
+
+The same, from a whole character set of 2K, such as the ROM's at `*(unsigned char **)4`.
+It makes characters 1-255, whatever the machine has there. `font` is a buffer of
+`PF_FULL_CHARSET_SIZE` (2,299) bytes. See [International characters on the
+MSX](#international-characters-on-the-msx).
+
 **`void pf_from_intl_charset(void *font, const void *charset)`** (Atari only)
 
 The same, from a character set in the Atari's international encoding, such as the one in
@@ -143,8 +150,9 @@ See [International characters](#international-characters).
 Draws a string that ends with a 0. `x`, `y` is the top left corner of the first
 character, in pixels; it can be negative or off the screen. Only what is inside the
 clip rectangle is drawn. The text stays on one line, and characters that aren't in
-the font are skipped, control characters included. (In an [international
-font](#international-characters) codes 1-31 are characters.)
+the font are skipped, control characters included. (In a font made by
+`pf_from_intl_charset`, `pf_from_full_charset` or `macfont.py --international`, codes
+1-31 are characters.)
 
 **`void pf_set_mode(unsigned char mode)`**
 
@@ -191,6 +199,7 @@ Returns the address of a screen line, 0-191, for drawing other things yourself.
 | `pf_set_font` | `pf_ptr` = font | HL = font |
 | `pf_from_charset` | `pf_ptr` = buffer, `pf_str` = character set (Atari) | DE = buffer, HL = characters |
 | `pf_from_intl_charset` | as `pf_from_charset` (Atari) | – |
+| `pf_from_full_charset` | – | DE = buffer, HL = characters (MSX) |
 | `pf_draw` | `pf_x`, `pf_y`, `pf_str` = text | DE = x, BC = y, HL = text |
 | `pf_set_mode` | A = mode | A = mode |
 | `pf_set_clip` | the `pf_clip_` variables | the `pf_clip_` variables |
@@ -392,6 +401,76 @@ It draws in SCREEN 2, on any MSX. PF_COPY and PF_INVERT write straight to the VD
 about 2,600 characters a second for a wider 11-row font (8,000 on a turboR's R800,
 which the demo switches on). The other modes read the screen first and run at about
 half that speed.
+
+### International characters on the MSX
+
+![Accented text in six languages on the MSX, in Helvetica Condensed](docs/images/demo-msx-intl.png)
+
+The MSX's international character set has the accented letters of most Western European
+languages, and propfont can draw them all: ä, ç, é, ñ, õ, ß, ¿ and so on. The only thing
+you need is a font that has them. This makes one from the ROM's characters:
+
+    static unsigned char font[PF_FULL_CHARSET_SIZE];
+
+    msx_set_mode(mode_2);
+    pf_from_full_charset(font, *(unsigned char **)4);
+    pf_init(PF_SCREEN);
+    pf_set_font(font);
+    pf_draw(8, 8, "Espa\xA4ol, fran\x87" "ais, portugu\x88s");   /* Español, français, português */
+
+(`pf_from_charset` and plain `macfont.py --propfont` make ASCII fonts, which skip accented
+letters.) To use a Mac font, convert it with `--msx`, then with `pfcol.py`:
+
+    python3 tools/macfont.py --propfont --msx international -o build/intl Geneva
+    python3 tools/pfcol.py build/intl/Geneva-9.pf geneva9.pfc
+
+The codes from $80, in hexadecimal, as far as Mac fonts have them; $20-$7E are ASCII:
+
+| | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **8x** | Ç | ü | é | â | ä | à | å | ç | ê | ë | è | ï | î | ì | Ä | Å |
+| **9x** | É | æ | Æ | ô | ö | ò | û | ù | ÿ | Ö | Ü | ¢ | £ | ¥ |  | ƒ |
+| **Ax** | á | í | ó | ú | ñ | Ñ | ª | º | ¿ |  | ¬ |  |  | ¡ | « | » |
+| **Bx** | Ã | ã |  |  | Õ | õ |  |  |  |  |  |  | ◇ | ‰ | ¶ | § |
+| **Ex** |  | ß |  | π | Σ |  | µ |  |  |  | Ω |  | ∞ |  |  |  |
+| **Fx** |  | ± | ≥ | ≤ |  |  | ÷ | ≈ | ° |  | · | √ |  |  |  |  |
+
+$D8 is Δ and $D9 is ‡. In C, split a string after an escape if the next letter is a
+hexadecimal digit, as in `"fran\x87" "ais"`.
+
+**Other countries' machines** have other characters at these codes:
+
+| Machine | From its ROM | From a Mac font |
+|---|---|---|
+| International | yes | `--msx international` |
+| Brazilian | yes | `--msx brazilian` |
+| Russian | yes | `--msx russian`, from a Cyrillic font |
+| Japanese | yes, with kana | no |
+| Korean | the single characters; putting syllables together from them is up to you | no |
+| Arabic | no: its letters join, and trimming separates them | no |
+
+`pf_from_full_charset` always takes the set of the machine it runs on. A converted font
+brings its own characters, so it looks the same on any MSX.
+
+- **Brazilian** differs from the international set at $84 Á, $86 ¨, $89 Í, $8A Ó, $8B Ú,
+  $8C Â, $8D Ê, $8E Ô and $8F À. Some early machines, such as the first Gradiente
+  Expert, have yet another set.
+- **Russian** letters are in the order of KOI8-R, from $C0, so `iconv -t KOI8-R` converts
+  text. There is no Ъ, as $FF is the cursor, and no ё or Ё:
+
+| | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **Cx** | ю | а | б | ц | д | е | ф | г | х | и | й | к | л | м | н | о |
+| **Dx** | п | я | р | с | т | у | ж | в | ь | ы | з | ш | э | щ | ч | ъ |
+| **Ex** | Ю | А | Б | Ц | Д | Е | Ф | Г | Х | И | Й | К | Л | М | Н | О |
+| **Fx** | П | Я | Р | С | Т | У | Ж | В | Ь | Ы | З | Ш | Э | Щ | Ч |  |
+
+![Russian text on the MSX, in Helvetica Cyrillic](docs/images/demo-msx-russian.png)
+
+The screenshots are `demos/msx/intl.asm`, a cartridge that shows any of the three sets:
+
+    make msxintldemo                                 # the ROM's characters, international text
+    make msxintldemo CHARSET=russian FONT=file.pf    # build/fontdemo-msx-russian.rom
 
 ### ZX Spectrum
 

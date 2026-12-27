@@ -45,4 +45,11 @@ unsigned int pf_text_width(const char *text) __z88dk_fastcall;
    none in reach: use z88dk's font_8x8_coleco_adam_system. */
 void pf_from_charset(void *font, const void *charset) __smallc __z88dk_callee;
 
+#ifdef __MSX__
+#define PF_FULL_CHARSET_SIZE (4 + 255 + 255 * 8)
+/* The same from a whole character set of 2K, for example the ROM's, *(unsigned char **)4:
+   characters 1-255, whatever the machine has there: accents, Cyrillic, kana... */
+void pf_from_full_charset(void *font, const void *charset) __smallc __z88dk_callee;
+#endif
+
 #endif

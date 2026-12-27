@@ -39,6 +39,7 @@ font files.
 | `--propfont` | Also write a `.pf` for each font |
 | `--gap N` | With `--propfont`: at least N blank columns (0-4) right of each glyph except the underscore. Default 0, the font's own spacing |
 | `--international` | With `--propfont`: the Atari's international character set instead of ASCII. á is character 128, not 0: see [the main README](../README.md#international-characters) |
+| `--msx SET` | With `--propfont`: an MSX character set instead of ASCII: `international`, `brazilian`, or `russian`, which needs a Cyrillic font. See [the main README](../README.md#international-characters-on-the-msx) |
 | `--scale N` | Zoom of the contact sheet (default 3) |
 
 ### Input
@@ -52,7 +53,9 @@ old disk. The tool finds it in:
 - a raw resource fork saved as a file
 
 Unpack StuffIt and BinHex archives first. TrueType fonts, compressed resources and
-fonts with more than 1 bit per pixel aren't supported.
+fonts with more than 1 bit per pixel aren't supported. Neither are the two-byte characters
+of Japanese, Korean and Chinese fonts. Cyrillic fonts are recognized by their family's
+number.
 
 ### Output
 
@@ -66,7 +69,7 @@ Files are named after the family, size and style, such as `Geneva-9` or
 | `NAME.json` | Metrics, and where each glyph is in the `.bin` |
 | `NAME.pf` | The font for propfont, with `--propfont` |
 
-The `.pf` has only printable ASCII, or the international set; the other files have every character. The exit
+The `.pf` has only printable ASCII, or the set you chose; the other files have every character. The exit
 status is 1 if anything failed, but the fonts that worked are still written.
 
 ### Messages
@@ -77,8 +80,10 @@ status is 1 if anything failed, but the fonts that worked are still written.
 | `no bitmap fonts (only TrueType 'sfnt')` | The file has outlines only |
 | `too tall` | More than 16 rows, not counting blank ones at the top and bottom. Use a smaller size |
 | `too many wide glyphs` | Too many glyphs are wider than 8 pixels. Use a smaller size |
+| `no ... characters in this font` | With `--msx`: a Roman font for `russian`, a Cyrillic one for the others, or a font without accents |
+| `some symbols are left out` | With `--msx`: the wide glyphs didn't leave room for the whole set. The letters are all there; codes above ß ($E1), or in a Russian font $80-$BF, aren't |
 
-After the last two, the font's other files are still written, only not the `.pf`.
+After the first three of these, the font's other files are still written, only not the `.pf`.
 
 ## pf7.py and pfcol.py
 

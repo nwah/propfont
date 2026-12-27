@@ -24,6 +24,25 @@ MAX_SHEET_PIXELS = 40_000_000
 INTERNATIONAL = {code or 128: char for code, char in enumerate("áùÑÉçôòì£ïüäÖúóöÜâûîéèñêåàÅ")}
 INTERNATIONAL.update({96: "¡", 123: "Ä"})
 
+# The MSX's character sets from code 128, each with the characters that Mac fonts can have,
+# spelled as Python decodes them: ∆ and ∑ are the MSX's Greek letters, ◊ its diamond.
+# The rest (graphics, some symbols and Greek letters) is blank here. 32-126 is ASCII.
+_SYMBOLS = " ß π∑ µ   Ω ∞   " " ±≥≤  ÷≈° ·√    "
+_LATIN = ("É" "æÆôöòûùÿÖÜ¢£¥ ƒáíóúñÑªº¿ ¬  ¡«»"
+          "Ãã  Õõ      ◊‰¶§" + " " * 24 + "∆‡      " + _SYMBOLS)
+_CYRILLIC = "юабцдефгхийклмнопярстужвьызшэщчъ"
+MSX_CHARSETS = {name: {code: char for code, char in enumerate(chars, 128) if char != " "}
+                for name, chars in {
+    "international": "ÇüéâäàåçêëèïîìÄÅ" + _LATIN,
+    "brazilian": "ÇüéâÁà¨çêÍÓÚÂÊÔÀ" + _LATIN,
+    # no capital hard sign: 255 is the cursor. The Mac's € is ¤ in the old Cyrillic fonts
+    "russian": (" " * 24 + "∆‡      " + _SYMBOLS)[:63] + "€" + _CYRILLIC + _CYRILLIC.upper()[:-1],
+}.items()}
+# When a font's wide glyphs don't leave room for a whole set, only these codes: up to ß, or
+# from the first Cyrillic letter on past 255 to 0-126. That loses a few symbols.
+MSX_LETTERS = {"international": range(32, 226), "brazilian": range(32, 226),
+               "russian": range(192, 256 + 127)}
+
 
 class FontError(Exception):
     pass
@@ -139,7 +158,7 @@ def load_resources(path):
 # ---- naming the strikes -----------------------------------------------------
 
 def find_strikes(fork, resources, warn):
-    """List (type, id, family, size, style_bits); size None means "from header"."""
+    """List (type, id, family, size, style_bits, encoding); size None means "from header"."""
     usable = {}
     for rtype in FONT_TYPES:
         usable[rtype] = {}
@@ -162,7 +181,9 @@ def find_strikes(fork, resources, warn):
                 rtype = b"NFNT" if res_id in usable[b"NFNT"] else b"FONT"
                 if size and res_id in usable[rtype]:           # size 0 = outline
                     family = fond[0] or f"Font{fam_id}"
-                    strikes.setdefault((rtype, res_id), (family, size, style))
+                    # ids from 16384 are in blocks of 512 for each script; the 7th is Cyrillic
+                    encoding = "mac_cyrillic" if 19456 <= fam_id < 19968 else "mac_roman"
+                    strikes.setdefault((rtype, res_id), (family, size, style, encoding))
         except FontError as e:
             warn(f"FOND {fond_id}: {e}", failed=True)
 
@@ -173,16 +194,16 @@ def find_strikes(fork, resources, warn):
             carrier = (family_id * 128 + 0x8000) % 0x10000 - 0x8000   # back to signed
             name = resources[b"FONT"].get(carrier, ("",))[0]
             name = name or families.get(family_id) or f"Font{family_id}"
-            strikes[b"FONT", res_id] = (name, size, 0)
+            strikes[b"FONT", res_id] = (name, size, 0, "mac_roman")
 
     for res_id, res in usable[b"NFNT"].items():
-        strikes.setdefault((b"NFNT", res_id), (res[0] or f"NFNT{res_id}", None, 0))
+        strikes.setdefault((b"NFNT", res_id), (res[0] or f"NFNT{res_id}", None, 0, "mac_roman"))
     return [key + value for key, value in strikes.items()]
 
 
 # ---- decoding a strike ------------------------------------------------------
 
-def decode_strike(data):
+def decode_strike(data, encoding="mac_roman"):
     """Return (metrics, glyphs, missing_glyph), or None if it isn't 1 bit deep."""
     (font_type, first, last, wid_max, kern_max, n_descent, _rect_width, height,
      owt_loc, ascent, descent, leading, row_words) = unpack(">4H2h3H3hH", data)
@@ -222,7 +243,7 @@ def decode_strike(data):
         code = first + i if first + i <= last else None
         char = None
         if code is not None and code >= 32 and code != 127:
-            char = bytes([code]).decode("mac_roman")
+            char = bytes([code]).decode(encoding, "replace")
         glyph = {"code": code, "char": char, "width": width, "row_bytes": row_bytes,
                  "x": kern_max + offset, "advance": advance, "pixels": pixels}
         if code is None:
@@ -323,9 +344,10 @@ def write_strike(outdir, name, info, metrics, glyphs, missing, sheet):
     sheet.save(path + ".png")
 
 
-def make_propfont(metrics, glyphs, gap=0, international=False):
+def make_propfont(metrics, glyphs, gap=0, charset=None, codes=None):
     """Convert to .pf and return the data.  Printable ASCII only, or with
-    international the Atari's international character set, as codes 1-128.
+    charset, a {code: character}, also those, in place of the ASCII at their codes.
+    codes: the range of codes to include, which can go on past 255 to 0; default all.
 
     .pf: height, first char, count, ascent; count widths (0-8); then each row
     from the top as one byte per glyph, bit 7 leftmost.
@@ -343,15 +365,15 @@ def make_propfont(metrics, glyphs, gap=0, international=False):
     by_code = {g["code"]: g for g in glyphs if 32 <= g["code"] <= 126}
     if not by_code:
         raise FontError("no printable ASCII characters")
-    if international:
+    if charset:
         by_char = {g["char"]: g for g in glyphs}
-        for code, char in INTERNATIONAL.items():
-            by_code[code] = by_char.get(char)     # None: width 0
-    codes = range(min(by_code), max(by_code) + 1)
+        by_code.update((code, by_char.get(char)) for code, char in charset.items())
+    present = [code for code, g in by_code.items() if g]      # the others get width 0
+    codes = codes or range(min(present), max(present) + 1)
     height, widths, columns = metrics["height"], [], []
     extra_widths, extra_columns = [], []      # second and later pieces
     for code in codes:
-        g = by_code.get(code)
+        g = by_code.get(code & 255)
         if not g:
             widths.append(0)
             columns.append(bytes(height))
@@ -369,7 +391,7 @@ def make_propfont(metrics, glyphs, gap=0, international=False):
         ink = 0
         for row in rows:
             ink |= row
-        if ink and chr(code) != "_":
+        if ink and g["char"] != "_":
             need = max(gap - ((ink & -ink).bit_length() - 1), 0)
             cell += max(need - (cell - ink.bit_length()), 0)
             rows = [row << need for row in rows]
@@ -436,10 +458,10 @@ def process_file(path, args, used):
         return False
 
     found = 0
-    for rtype, res_id, family, size, style_bits in strikes:
+    for rtype, res_id, family, size, style_bits, encoding in strikes:
         label = f"{rtype.decode()} {res_id}"
         try:
-            decoded = decode_strike(resource_data(fork, resources[rtype][res_id]))
+            decoded = decode_strike(resource_data(fork, resources[rtype][res_id]), encoding)
             if decoded is None:
                 warn(f"{label}: skipping, more than 1 bit per pixel")
                 continue
@@ -457,7 +479,18 @@ def process_file(path, args, used):
                 write_strike(args.outdir, name, info, metrics, glyphs, missing, sheet)
             if args.propfont and not args.list:
                 try:
-                    data = make_propfont(metrics, glyphs, args.gap, args.international)
+                    if args.msx and ("я" if args.msx == "russian" else "é") not in (
+                            g["char"] for g in glyphs):
+                        raise FontError(f"no {args.msx} characters in this font")
+                    charset = INTERNATIONAL if args.international else MSX_CHARSETS.get(args.msx)
+                    try:
+                        data = make_propfont(metrics, glyphs, args.gap, charset)
+                    except FontError:
+                        if not args.msx:
+                            raise
+                        data = make_propfont(metrics, glyphs, args.gap, charset,
+                                             MSX_LETTERS[args.msx])
+                        warn(f"{label}: propfont: many wide glyphs, so some symbols are left out")
                     with open(os.path.join(args.outdir, name + ".pf"), "wb") as f:
                         f.write(data)
                 except FontError as e:
@@ -493,9 +526,13 @@ def main():
     parser.add_argument("--gap", type=int, choices=range(5), default=0,
                         help="with --propfont: at least this many blank columns "
                              "right of each glyph (default 0: the font's own spacing)")
-    parser.add_argument("--international", action="store_true",
-                        help="with --propfont: the Atari's international character "
-                             "set instead of ASCII")
+    charsets = parser.add_mutually_exclusive_group()
+    charsets.add_argument("--international", action="store_true",
+                          help="with --propfont: the Atari's international character "
+                               "set instead of ASCII")
+    charsets.add_argument("--msx", choices=MSX_CHARSETS, metavar="SET",
+                          help="with --propfont: an MSX character set instead of ASCII: "
+                               "international, brazilian or russian (from a Cyrillic font)")
     parser.add_argument("files", nargs="+", metavar="FILE")
     args = parser.parse_intermixed_args()   # allow options among the files
 

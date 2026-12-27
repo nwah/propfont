@@ -113,6 +113,22 @@ msxdemo: $(BUILD)/propfont-msx.lib
 	z88dk-z80asm -b -r=0x4000 -I$(BUILD)/msx -O=$(BUILD)/msx -o=demo.rom demos/msx/rom.asm
 	cp $(BUILD)/msx/demo.rom $(BUILD)/fontdemo-msx.rom
 
+# The MSX's accented or Cyrillic characters, in a 16K cartridge: make msxintldemo [FONT=file.pf]
+# [CHARSET=brazilian or russian]. FONT is up to 14 rows, made by macfont.py --propfont --msx SET;
+# without it, the characters are the machine's own.
+CHARSET = international
+msxintldemo: $(BUILD)/propfont-msx.lib
+	@case "$(CHARSET)" in international|brazilian|russian) ;; \
+	  *) echo "CHARSET must be international, brazilian or russian"; exit 1;; esac
+	@test -z "$(FONT)" || test -f "$(FONT)" || { echo "no such file: $(FONT)"; exit 1; }
+	@mkdir -p $(BUILD)/msxintl
+	$(if $(FONT),python3 tools/pfcol.py "$(FONT)" $(BUILD)/msxintl/font.pfc)
+	echo "$(if $(FONT),    defc FONTFILE = 1)" > $(BUILD)/msxintl/build.inc
+	z88dk-z80asm -b -r=0xD400 -D__MSX__ $(if $(filter-out international,$(CHARSET)),-D$(shell echo $(CHARSET) | tr a-z A-Z)) \
+	  -I$(ZCORE) -I$(BUILD)/msxintl -Idemos/msx -O=$(BUILD)/msxintl -o=app.bin -L$(BUILD) -lpropfont-msx demos/msx/intl.asm
+	z88dk-z80asm -b -r=0x4000 -I$(BUILD)/msxintl -O=$(BUILD)/msxintl -o=demo.rom demos/msx/rom.asm
+	cp $(BUILD)/msxintl/demo.rom $(BUILD)/fontdemo-msx-$(CHARSET).rom
+
 # A tape
 zxdemo: $(BUILD)/propfont-zx.lib
 	$(call zdemo,zx,0x8000)
@@ -160,4 +176,4 @@ test-zx:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version fontdemo sizesdemo intldemo msxdemo zxdemo adamdemo apple2demo test test-apple2 test-msx test-adam test-zx clean
+.PHONY: all version fontdemo sizesdemo intldemo msxdemo msxintldemo zxdemo adamdemo apple2demo test test-apple2 test-msx test-adam test-zx clean

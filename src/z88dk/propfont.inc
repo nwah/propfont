@@ -28,6 +28,11 @@ ENDIF
     GLOBAL pf_draw          ; HL = text, 0-ended; DE = x, BC = y of its top left (signed)
     GLOBAL pf_text_width    ; HL = text -> HL = width in pixels
     GLOBAL pf_from_charset  ; HL = 8x8 characters 32-127 (768 bytes), DE = buffer of PF_CHARSET_SIZE
+IFDEF __MSX__
+    GLOBAL pf_from_full_charset ; HL = all 8x8 characters (2K), DE = buffer of PF_FULL_CHARSET_SIZE:
+                            ; characters 1-255
+    defc PF_FULL_CHARSET_SIZE = 4+255+255*8
+ENDIF
     GLOBAL pf_clip_l, pf_clip_r, pf_clip_t, pf_clip_b
 
 ; The library needs 5K of RAM on a 256-byte boundary. It takes its own, unless the
