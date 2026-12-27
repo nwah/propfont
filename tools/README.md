@@ -6,6 +6,7 @@ Python 3 scripts that make fonts for propfont.
 |---|---|---|
 | [`macfont.py`](#macfontpy) | Classic Mac bitmap fonts to `.pf` | Pillow 10.1 or later |
 | [`fixed2pf.py`](#fixed2pfpy) | Fixed-width 8-bit fonts to proportional `.pf` | – |
+| [`font2pf.py`](#font2pfpy) | TrueType and OpenType fonts to `.pf` | Pillow 10.1 or later |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
 | [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
 
@@ -125,6 +126,48 @@ that worked are still written.
   `District.upper.64c`. Without it, its graphics become the capitals.
 - A character that uses all 8 columns gets 9 wide with its gap, so it takes an extra
   piece. `pf_from_charset`, which does the same at run time, gives it no gap instead.
+
+## font2pf.py
+
+    python3 tools/font2pf.py [options] SIZE FILE...
+
+Renders the printable ASCII characters of TrueType and OpenType fonts (`.ttf`, `.otf`),
+without antialiasing. `SIZE` is in pixels per em, as in CSS, and can be a fraction. The
+letters are smaller than that: capitals are usually about 0.7 of it.
+
+| Option | Meaning |
+|---|---|
+| `-o DIR` | Output directory, created if needed (default: the current one) |
+| `--variation NAME` | A named style of a variable font, such as `Bold`. An unknown name lists them all |
+
+`Verdana.ttf` at 12 becomes `Verdana-12.pf`. Existing files are overwritten. The exit status
+is 1 if anything failed, but the fonts that worked are still written.
+
+- **Hinting** is the font's own if it has any. FreeType hints TrueType fonts without
+  instructions automatically.
+- **Spacing** is the font's own: the side bearings and widths it has at that size, in
+  whole pixels. There is no kerning. A `.pf` can't overlap characters, so one with ink
+  outside its width, such as the `j` of Georgia, gets wider to fit it. In an italic that is
+  many of the letters, so it looks loosely spaced.
+- Rows that are blank in every character are removed from the top and bottom. Up to 16 are
+  left for the font, which is usually a size of 12 to 15.
+- `too tall` and `too many wide glyphs` mean the same as in [`macfont.py`](#messages): use a
+  smaller size.
+
+### Which fonts look good
+
+At these sizes a stem is one pixel wide, so the result depends mostly on the hinting:
+
+- **Best:** TrueType fonts hinted by hand for the screen, such as Verdana and Georgia.
+- **Often good:** simple, open sans serifs of regular weight or bold, as `.ttf` without
+  hinting. Try a few sizes: one pixel more or less can make a big difference.
+- **Usually rough:** `.otf` fonts, which FreeType hints only vertically, so stems vary in
+  width. If the font also comes as a `.ttf`, use that. Condensed and light fonts, and
+  italics, are difficult too.
+
+Classic Mac fonts don't have this problem: they have built-in bitmaps, drawn by hand pixel
+by pixel for each size. `macfont.py` copies those, and renders nothing. That is also why it
+only has the sizes that are in the file.
 
 ## pf7.py and pfcol.py
 

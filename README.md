@@ -55,7 +55,7 @@ The font has to be in your machine's own format: see the next section.
 
 No fonts are included. Get one as a `.pf` file, then convert it if your machine needs it:
 
-1. **Get a `.pf` font**, in one of two ways:
+1. **Get a `.pf` font**, in one of three ways:
 
    - `macfont.py` extracts them from classic Mac bitmap font files (it needs Pillow:
      `python3 -m pip install Pillow`):
@@ -66,6 +66,11 @@ No fonts are included. Get one as a `.pf` file, then convert it if your machine 
      BBC Micro, Amstrad CPC or PC), by trimming the blank columns around each character:
 
          python3 tools/fixed2pf.py -o build/fonts District.ch8       # writes build/fonts/District.pf
+
+   - `font2pf.py` renders them from TrueType and OpenType fonts, at the size you give in
+     pixels (it needs Pillow too):
+
+         python3 tools/font2pf.py -o build/fonts 12 Verdana.ttf      # writes build/fonts/Verdana-12.pf
 
 2. **Convert it for your machine:**
 

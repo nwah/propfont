@@ -97,6 +97,8 @@ the widths and of each row into the drawing code. So:
   printable ASCII only. It needs Pillow. `--gap N` sets a minimum gap between letters.
 - `python3 tools/fixed2pf.py FILE` does the same to a font file, in the format of any of
   several 8-bit machines.
+- `python3 tools/font2pf.py SIZE FILE` renders a TrueType or OpenType font, printable ASCII
+  only. It needs Pillow.
 - For the Atari's international character set, use `pf_from_intl_charset` (a buffer of
   `PF_INTL_CHARSET_SIZE`, 1,156 bytes) or `macfont.py --propfont --international`. These
   fonts start at character 1 and have á, code 0 in that set, as character 128, because 0
