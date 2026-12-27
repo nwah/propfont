@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draw random strings with the ZX Spectrum library in z88dk-ticks and compare the whole
-screen, attributes too, with a plain model; then time typical text. Usage: run_zx.py [seed]"""
+screen, attributes too, with a plain model; then time typical text. Then the same for the styled
+text of pf_style. Usage: run_zx.py [--styled] [seed]   (--styled: only the styled part)"""
 import os
 import re
 import subprocess
@@ -19,6 +20,7 @@ OUT = os.path.join(ROOT, 'build', 'tests')
 ORG, BASE, MOST = 0x8000, 0xA000, 0x4000    # program, cases.bin and its largest size
 BITMAP, SIZE = 6144, 6912                   # without and with the attributes
 BATCHES = run_msx.BATCHES
+STYLED_BATCHES = run_msx.STYLED_BATCHES
 CLOCK = 3500000                             # Hz
 rnd = run.rnd
 
@@ -38,15 +40,16 @@ def initial():
     return bytearray((at * 37 + (at >> 8) * 11 + 5) & 255 for at in range(SIZE))
 
 
-def assemble():
+def assemble(styling=False):
     """Build the driver and the library once; return the program and its labels"""
-    work = os.path.join(OUT, 'zx')
+    work = os.path.join(OUT, 'zx-styled' if styling else 'zx')
+    extra = ['-DSTYLED', run_msx.STYLE_LIB] if styling else []
     os.makedirs(work, exist_ok=True)
     for old in 'app.bin', 'app.map':
         if os.path.exists(f'{work}/{old}'):
             os.remove(f'{work}/{old}')
     subprocess.run(['z88dk-z80asm', '-b', '-m', f'-r=0x{ORG:04X}', '-D__SPECTRUM__',
-                    f'-I{ROOT}/src/z88dk', '-O.', '-o=app.bin', DRIVER, LIB],
+                    f'-I{ROOT}/src/z88dk', '-O.', '-o=app.bin', DRIVER, LIB, *extra],
                    cwd=work, check=True)
     with open(work + '/app.bin', 'rb') as source:
         program = source.read()
@@ -99,17 +102,22 @@ def check(cases, font, dumps):
 
 
 def random_batch(job):
-    batch, program, labels = job
-    font, wide, cases, data = run_msx.make_batch(batch, BASE, MOST)
-    output = ticks(program, data, f'zx{batch}', '-end', labels['all_done'], '-iochar', '85')
+    batch, program, labels, styling = job
+    font, wide, cases, data = run_msx.make_batch(batch, BASE, MOST, styling)
+    name = f'zx-s{batch}' if styling else f'zx{batch}'
+    output = ticks(program, data, name, '-end', labels['all_done'], '-iochar', '85')
     bad = check(cases, font, re.sub(rb'\d+\n\Z', b'', output))    # less the cycle count
-    lines = [f"FAIL batch {batch} case {index}: mode,l,r,t,b,x,y={cases[index][:7]} "
-             f"{len(cases[index][7])} chars, height {font['h']} wide {wide}: {what}"
-             for index, what in bad[:3]]
+    label = f's{batch}' if styling else batch
+    lines = []
+    for index, what in bad[:3]:
+        case = cases[index]
+        style = f' style {case[0] >> 3},' if styling else ''
+        lines.append(f"FAIL batch {label} case {index}: mode,l,r,t,b,x,y={(case[0] & 7,) + case[1:7]} "
+                     f"{len(case[7])} chars,{style} height {font['h']} wide {wide}: {what}")
     return len(cases), len(bad), lines
 
 
-def timing(program, labels):
+def timing(program, labels, styling=False):
     """The same font and position as in run.py, with as much of its text as fits.
     The T-states leave out contention: the ULA slowing down writes to screen memory."""
     text = b'It was the best of times, it was the worst of times, it was'
@@ -125,7 +133,7 @@ def timing(program, labels):
     def states(mode, string, face):
         case = (mode, 0, run_msx.W, 0, run_msx.H, 3, 8, string)
         data = run_msx.serialise([case], columns(bytes(run.font_bytes(face))), BASE)
-        output = ticks(program, data, 'zx-time', '-start', labels['draw_start'],
+        output = ticks(program, data, 'zx-time-s' if styling else 'zx-time', '-start', labels['draw_start'],
                        '-end', labels['draw_end'])
         return int(output)
 
@@ -136,6 +144,14 @@ def timing(program, labels):
         print(f'{name:7} {each:5.0f} T-states a character, {CLOCK / each:5.0f} a second ({what})')
 
     narrow = font(9, [usual[i % 16] for i in range(96)])
+    if styling:
+        short = text[:36]
+        tall = font(11, narrow['w'])
+        for name, style, face in (('bold', 1, narrow), ('italic', 2, narrow), ('b+i', 3, narrow),
+                                  ('under', 4, narrow), ('strike', 8, narrow),
+                                  ('outline', 16, narrow), ('b+i', 3, tall)):
+            report(name, 1 | style << 3, short, face, f"{face['h']} rows, {len(short)} characters")
+        return
     for name, mode in ('OR', 0), ('COPY', 1), ('INVERT', 2), ('XOR', 3), ('ERASE', 4):
         report(name, mode, text[:46], narrow, '9 rows, 46 characters')
     for height in 8, 11, 16:
@@ -143,15 +159,26 @@ def timing(program, labels):
     report('COPY', 1, text[:20], font(9, [12] * 96), '12 pixels wide, 9 rows, 20 characters')
 
 
-if __name__ == '__main__':
-    program, labels = assemble()
+def drawings(program, labels, styling, batches):
     with Pool(4) as pool:
         results = pool.map(random_batch,
-                           [(batch, program, labels) for batch in range(BATCHES)])
+                           [(batch, program, labels, styling) for batch in range(batches)])
     for result in results:
         for line in result[2]:
             print(line)
     total, wrong = (sum(result[i] for result in results) for i in range(2))
-    print(f'{total - wrong} of {total} random drawings match the model')
-    timing(program, labels)
+    kind = 'styled' if styling else 'random'
+    print(f'{total - wrong} of {total} {kind} drawings match the model', flush=True)
+    return wrong
+
+
+if __name__ == '__main__':
+    wrong = 0
+    if not run.STYLED_ONLY:
+        program, labels = assemble()
+        wrong = drawings(program, labels, False, BATCHES)
+        timing(program, labels)
+    program, labels = assemble(True)
+    wrong += drawings(program, labels, True, STYLED_BATCHES)
+    timing(program, labels, True)
     sys.exit(wrong > 0)

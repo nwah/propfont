@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draw random strings with the MSX (SCREEN 2) library in openMSX and compare all
 of VRAM with a plain model after every drawing; and check the fonts made from 8x8
-characters, in z88dk-ticks. Usage: run_msx.py [seed]"""
+characters, in z88dk-ticks. Then drawings of the styled text of pf_style.
+Usage: run_msx.py [--styled] [seed]   (--styled: only the styled drawings)"""
 import os, random, re, subprocess, sys
 from multiprocessing import Pool
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
@@ -16,6 +17,8 @@ DRIVER, LIB = here + '/msx_driver.asm', root + '/src/z88dk/propfont.asm'
 ROM = root + '/demos/msx/rom.asm'
 W, H, SIZE = 256, 192, 6144
 BATCHES, CASES, BASE, MOST = 12, 40, 0x6000, 8192
+STYLED_BATCHES = BATCHES // 2
+STYLE_LIB = root + '/src/z88dk/pf_style.asm'
 # How to start the emulator; run_adam.py has its own
 NAME, MACHINE, ENV, SETUP = 'msx', ['-machine', 'C-BIOS_MSX1', '-carta', 'test.rom'], None, ''
 BIOS_END = 0x8000               # accesses from below here are not ours and are not counted
@@ -24,7 +27,10 @@ def initial():
     return bytearray((a * 37 + (a >> 8) * 11 + 5) & 255 for a in range(SIZE))
 
 def width(case, f):
-    """What pf_text_width should return."""
+    """What pf_text_width should return, or pf_styled_width if the mode byte has a style."""
+    if case[0] >> 3:
+        line = run.styled(f, case[7], case[5], case[0] >> 3)[0]
+        return line['w'][0]
     return sum(f['w'][c - f['first']] for c in case[7]
                if 0 <= c - f['first'] < f['count']) & 0xFFFF
 
@@ -35,6 +41,9 @@ def msx_address(px, py):
 def model(case, f, scr, address=msx_address):
     """Draw one case into scr; address(px, py) gives the screen's layout."""
     mode, l, r, t, b, x, y, text = case
+    if mode >> 3:
+        f, text, pad = run.styled(f, text, x, mode >> 3)
+        mode &= 7; y -= pad
     rows = range(max(0, t - y), min(f['h'], b - y))
     if l >= r or not rows: return
     for c in text:
@@ -81,27 +90,35 @@ def make_cases(f):
         cases.append((rnd.randrange(5), l, r, t, b, x, y, text))
     return cases
 
-def make_batch(n, base=BASE, most=MOST):
+def styled_height(n, plain):
+    """The styled batches take the heights that the plain ones leave out, then others"""
+    missing = [h for h in range(1, 17) if h not in plain]
+    return (missing + random.Random(SEED).sample(plain, STYLED_BATCHES))[n]
+
+def make_batch(n, base=BASE, most=MOST, styling=False):
     heights = random.Random(SEED).sample(range(1, 17), BATCHES)
-    rnd.seed(SEED * 1000 + n)
+    height = styled_height(n, heights) if styling else heights[n]
+    rnd.seed(SEED * 1000 + n + 500 * styling)
     wide = bool(n & 1)
-    f = run.font(heights[n], rnd.choice([1, 32, 65]), rnd.choice([40, 96, 191]), wide)
+    f = run.font(height, rnd.choice([1, 32, 65]), rnd.choice([40, 96, 191]), wide)
     data, cases = columns(bytes(run.font_bytes(f))), make_cases(f)
     while len(serialise(cases, data, base)) > most:   # shorten the longest text, then drop cases
         i = max(range(len(cases)), key=lambda i: len(cases[i][7]))
         if len(cases[i][7]) > 20:
             cases[i] = cases[i][:7] + (cases[i][7][:len(cases[i][7]) * 3 // 4],)
         else: cases.pop()
+    if styling: cases = run.restyle(cases)      # the same size
     return f, wide, cases, serialise(cases, data, base)
 
-def assemble(d, data):
+def assemble(d, data, styling=False):
     """Build test.rom in d; return the addresses of the public labels."""
     os.makedirs(d, exist_ok=True)
     for old in 'app.bin', 'app.map', 'test.rom', 'vram.bin', 'fast.txt':
         if os.path.exists(f'{d}/{old}'): os.remove(f'{d}/{old}')
     open(d + '/cases.bin', 'wb').write(data)
     asm = lambda *a: subprocess.run(['z88dk-z80asm', '-b', '-O.', *a], cwd=d, check=True)
-    asm('-m', '-r=0xD400', '-D__MSX__', f'-I{root}/src/z88dk', '-o=app.bin', DRIVER, LIB)
+    extra = ['-DSTYLED', STYLE_LIB] if styling else []
+    asm('-m', '-r=0xD400', '-D__MSX__', f'-I{root}/src/z88dk', '-o=app.bin', DRIVER, LIB, *extra)
     asm('-r=0x4000', '-DCASES', '-I.', '-o=test.rom', ROM)
     rom = open(d + '/test.rom', 'rb').read()
     if len(rom) != 0x4000 or rom[BASE - 0x4000:][:len(data)] != data:
@@ -177,15 +194,17 @@ def check(cases, f, dumps):
             scr = bytearray(got[:SIZE])
     return bad
 
-def batch(n):
-    f, wide, cases, data = make_batch(n)
-    d = os.path.join(out, f'{NAME}{n}')
-    dumps, fast, where, done = emulate(d, assemble(d, data))
+def batch(n, styling=False):
+    f, wide, cases, data = make_batch(n, styling=styling)
+    d = os.path.join(out, f'{NAME}-s{n}' if styling else f'{NAME}{n}')
+    dumps, fast, where, done = emulate(d, assemble(d, data, styling))
+    if styling: n = f's{n}'
     bad = check(cases, f, dumps)
     lines = []
     for i, what in bad[:3]:
-        lines.append(f"FAIL batch {n} case {i}: mode,l,r,t,b,x,y={cases[i][:7]} "
-                     f"{len(cases[i][7])} chars, height {f['h']} wide {wide}: {what}")
+        style = f' style {cases[i][0] >> 3},' if styling else ''
+        lines.append(f"FAIL batch {n} case {i}: mode,l,r,t,b,x,y={(cases[i][0] & 7,) + cases[i][1:7]} "
+                     f"{len(cases[i][7])} chars,{style} height {f['h']} wide {wide}: {what}")
     if fast: lines.append(f'batch {n}: {fast} too-fast accesses, first at {" ".join(where)}')
     if not done: lines.append(f'batch {n}: all_done not reached (see {d}/openmsx.log)')
     return len(cases), len(bad), fast, done, lines
@@ -218,14 +237,22 @@ def charset_test():
     print('fonts from character sets', 'match' if good else 'FAIL: differ from', 'the model')
     return good
 
-def main():
-    good = NAME != 'msx' or charset_test()      # run_adam.py comes here too
-    with Pool(4) as pool: results = pool.map(batch, range(BATCHES))
+def drawings(styling, batches):
+    """Run the batches and report; return True if all is well."""
+    with Pool(4) as pool: results = pool.starmap(batch, [(n, styling) for n in range(batches)])
     for r in results:
         for line in r[4]: print(line)
     n, bad, fast = (sum(r[i] for r in results) for i in range(3))
-    print(f'{n - bad} of {n} random drawings match the model')
-    print(f'{fast} too-fast VRAM accesses')
-    sys.exit(not good or bad > 0 or fast > 0 or not all(r[3] for r in results))
+    print(f"{n - bad} of {n} {'styled' if styling else 'random'} drawings match the model")
+    print(f'{fast} too-fast VRAM accesses', flush=True)
+    return not bad and not fast and all(r[3] for r in results)
+
+def main():
+    good = True
+    if not run.STYLED_ONLY:
+        good = NAME != 'msx' or charset_test()      # run_adam.py comes here too
+        good = drawings(False, BATCHES) and good
+    good = drawings(True, STYLED_BATCHES) and good
+    sys.exit(not good)
 
 if __name__ == '__main__': main()

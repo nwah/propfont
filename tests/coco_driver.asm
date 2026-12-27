@@ -1,6 +1,9 @@
 * Runs the cases at CASES, and sends the screen and the text's width to the Becker port
 * after each. If the first word is 0, it is a timing run instead: see tests/run_coco.py.
         INCLUDE "propfont.inc"
+        IFDEF STYLED            ; the style is in the mode's high 5 bits
+        INCLUDE "pf_style.inc"
+        ENDC
 start   EXPORT
 CASES   equ     $5E00
 SCREEN  equ     $0E00
@@ -36,9 +39,15 @@ fill    tfr     x,d
         tst     left
         beq     timing
 case    bsr     setup
+        IFDEF STYLED
+        jsr     pf_draw_styled
+        ldx     text
+        jsr     pf_styled_width
+        ELSE
         jsr     pf_draw
         ldx     text
         jsr     pf_text_width
+        ENDC
         std     width
         ldx     #SCREEN
 send    lda     ,x+
@@ -58,6 +67,15 @@ word    ldb     ,u+
 
 * Case at U -> clip and mode set, D, X, Y for pf_draw, U = next case
 setup   ldb     ,u+
+        IFDEF STYLED
+        pshs    b
+        lsrb
+        lsrb
+        lsrb
+        jsr     pf_set_style
+        puls    b
+        andb    #7
+        ENDC
         jsr     pf_set_mode
         bsr     word
         std     pf_clip_l
@@ -102,7 +120,11 @@ sync    tst     fields
 again   ldd     x
         ldy     y
         ldx     text
+        IFDEF STYLED
+        jsr     pf_draw_styled
+        ELSE
         jsr     pf_draw
+        ENDC
         ldd     draws
         addd    #1
         std     draws

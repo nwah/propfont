@@ -26,7 +26,18 @@
     defc CUR   = PF_WORK+$1300      ; 16 bytes each
     defc OUTB  = CUR+16
     defc BG    = CUR+32
-    defc ROWS  = 16
+    defc ROWS  = 16                 ; pf_style.asm uses the rest of the last page
+
+; What the optional pf_style.asm needs to know
+    PUBLIC pf_i_height, pf_i_first1, pf_i_first2, pf_i_first3
+    PUBLIC pf_i_count1, pf_i_count3, pf_i_count4
+    defc pf_i_height = height
+    defc pf_i_first1 = first1+1
+    defc pf_i_first2 = first2+1
+    defc pf_i_first3 = first3+1
+    defc pf_i_count1 = count1+1
+    defc pf_i_count3 = count3+1
+    defc pf_i_count4 = count4+1
 
 ; One row of a strip: ROW_BEGIN completes the byte in A, ROW_END starts the next.
 ; H = table page, DE = glyph, BC = cur[]

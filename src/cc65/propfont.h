@@ -4,9 +4,9 @@
 #ifndef PROPFONT_H
 #define PROPFONT_H
 
-#define PF_VERSION        "0.1.0"
+#define PF_VERSION        "0.2.0"
 #define PF_VERSION_MAJOR  0
-#define PF_VERSION_MINOR  1
+#define PF_VERSION_MINOR  2
 #define PF_VERSION_PATCH  0
 
 #if defined(__ATARI__)

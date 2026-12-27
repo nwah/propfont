@@ -8,6 +8,7 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens.
 - Clipping to a rectangle
 - Five drawing modes: OR, copy, inverted copy, XOR, erase
 - Fonts up to 16 rows high, up to 255 glyphs, glyphs up to 255 pixels wide
+- Bold, italic, underline, strikethrough and outline from any font, in an [optional module](#using-text-styles)
 - For C and assembly
 
 | Machine | Screen | Compiler | Chars/sec |
@@ -27,7 +28,7 @@ an Adam and an NTSC CoCo 2 at 0.89 MHz.
 
 ## Build
 
-    make                 # every library, and the Atari's demo.xex, hello.xex and intl.xex
+    make                 # every library, and the Atari's demo.xex, hello.xex, intl.xex and styles.xex
     make TARGET=atari    # only build/propfont-atari.lib (or apple2, c64, msx, zx, adam, coco)
 
 Needs cc65 on `PATH` for the Atari, Apple II and C64, and z88dk for the MSX, ZX
@@ -95,6 +96,56 @@ To try the library without a font file, make a font at run time from the machine
 [`docs/font-format.md`](docs/font-format.md) describes the formats, for making fonts in
 other ways.
 
+## Using text styles
+
+![Eight styles in Helvetica Condensed 10, each next to the plain text and in the Atari ROM's font, and a line that mixes them](docs/images/demo-atari-styles.png)
+
+An optional style module makes faux bold and italic, underlined, struck through and outlined text
+from the font you have. Include its header, `pf_style.h`, and link with the same library as always:
+
+```c
+#include "propfont.h"
+#include "pf_style.h"
+
+pf_set_font(font);
+pf_set_style(PF_BOLD);
+pf_draw_styled(8, 8, "Contents");
+```
+
+**Combine styles** by adding them: `pf_set_style(PF_BOLD + PF_ITALIC)`. A style stays set until
+you change it, and `PF_PLAIN` turns it off. `pf_draw` always draws plain text, whatever the style.
+
+**Mix styles in a line** by drawing it in pieces. Styles change the width of text, so measure with
+`pf_styled_width`, not `pf_text_width`. This draws a piece and returns where the next one goes:
+
+```c
+static int put(int x, int y, unsigned char style, const char *text) {
+    pf_set_style(style);
+    pf_draw_styled(x, y, text);
+    return x + pf_styled_width(text);
+}
+
+x = put(8, y, PF_PLAIN, "Styles can ");
+x = put(x, y, PF_BOLD, "mix");
+x = put(x, y, PF_PLAIN, " in a line: ");
+x = put(x, y, PF_ITALIC, "emphasis,");
+x = put(x, y, PF_PLAIN, " or ");
+x = put(x, y, PF_UNDERLINE, "a link");
+```
+
+**Memory & Speed:** the module adds about 1.5K on the Atari, Apple II and C64, and 1.2K on the other
+machines, however many styles you use. That is about as much as one more 11-row font. So if you
+only need bold, a bold font takes about the same memory and draws 5 times as fast; for two or more
+styles, the module is smaller. Programs that don't use it don't grow.
+
+To see what the styles do to your font, as in the screenshot (narrow fonts fit best):
+
+    make stylesdemo FONT=file.pf    # build/fontdemo-styles.xex, for any Atari
+
+It is `demos/atari/stylesfont.c`. `demos/atari/styles.c` is a smaller example, with only the
+ROM's characters. The functions are the same on every machine: see [Text styles](#text-styles)
+in the reference.
+
 ## API reference
 
 The C functions, the same on every machine unless noted. The assembly routines have
@@ -116,6 +167,7 @@ the same names; how to call them is [below](#from-assembly).
 - [Measuring](#measuring)
   - [`pf_text_width`](#pf_text_width): get the width of a string
   - [`pf_line`](#pf_line): get the address of a screen line (Atari, Apple II, C64 and CoCo)
+- [Text styles](#text-styles): bold, italic, underline, strikethrough and outline (optional)
 
 ### Setup
 
@@ -280,6 +332,51 @@ unsigned char *pf_line(unsigned char y);
 *Atari, Apple II, C64 and CoCo.* Returns the address of a screen line, from 0, for drawing other things
 yourself. On the C64, each byte of a line is 8 after the last.
 
+### Text styles
+
+![Plain, bold, italic, underlined, struck through and outlined text, and the first four together, on the Atari](docs/images/styles-atari.png)
+
+An optional module draws these from the current font. [Using text styles](#using-text-styles) shows
+how. It has its own header, `pf_style.h` (`pf_style.inc` for assembly), next to `propfont.h`. It is
+in the same library, but the linker only takes it into programs that call it: others stay the same
+size.
+
+```c
+void pf_set_style(unsigned char style);
+void pf_draw_styled(int x, int y, const char *text);
+unsigned pf_styled_width(const char *text);
+```
+
+`pf_draw_styled` and `pf_styled_width` are `pf_draw` and `pf_text_width` in the style that
+`pf_set_style` sets. The current font, drawing mode and clip rectangle apply as usual. Plain
+`pf_draw` ignores the style. Styles can be added together:
+
+| Style | |
+|---|---|
+| `PF_PLAIN` | none, as at the start |
+| `PF_BOLD` | each glyph is drawn over itself 1 pixel to the right, and becomes 1 pixel wider |
+| `PF_ITALIC` | rows move 1 pixel to the right for every 3 rows up from the bottom |
+| `PF_UNDERLINE` | every other pixel of the font's last row. The dots of neighboring texts line up |
+| `PF_STRIKE` | a line through the middle row (height / 2, from 0) |
+| `PF_OUTLINE` | only the edge around each glyph: the glyph moved 1 pixel up, down, left and right, without the glyph itself. Each becomes 1 pixel wider |
+
+- The width and background of italic text include the pixels that its top leans to the right:
+  a third of the height less one, 3 for an 11-row font. So text drawn after it doesn't cut it off.
+- Outlined text is 1 pixel wider still, for its left edge. It has one more row above the font
+  and one below, background included, so it starts at `y - 1` and keeps its baseline. Lines of it
+  need a pixel or two more between them. In fonts of 15 and 16 rows there is no room for these
+  rows, and the edge ends at the font's first and last.
+- With other styles, bold comes before the outline, and lines and the lean after it.
+- Text with a style takes about 4 times as long to draw as plain text, bold
+  about 5 times and an outline about 7 times. For a lot of it, a bold or italic font is quicker.
+- Uses about 1.1K of code and 428 bytes of BSS on the Atari, Apple II and C64, 0.9K and 256 bytes
+  on the others. It needs no more zero page.
+- In assembly, the style is in A (B on the CoCo). The other two are called as `pf_draw` and
+  `pf_text_width` are.
+
+The tests of each machine draw random styled text too; with
+`--styled`, as in `python3 tests/run.py --styled`, only that.
+
 ### From assembly
 
 | Routine | Atari, Apple II, C64 (`src/cc65/propfont.inc`) | MSX, ZX Spectrum, Adam (`src/z88dk/propfont.inc`) |
@@ -308,7 +405,7 @@ On the CoCo, see [its section](#coco).
 
 ### Version
 
-This is version 0.1.0. The API may still change before 1.0. Each header has it as
+This is version 0.2.0. The API may still change before 1.0. Each header has it as
 `PF_VERSION_MAJOR`, `PF_VERSION_MINOR` and `PF_VERSION_PATCH`, and in C also as the
 string `PF_VERSION`. `make version` prints it, and checks that the headers agree.
 
@@ -331,7 +428,7 @@ way.
 
 - Runs from RAM only (it modifies itself) and is not reentrant: don't draw from
   an interrupt while the main program may be drawing.
-- Bold and italic need their own fonts. Letters can't overlap (no kerning).
+- Letters can't overlap (no kerning).
 - Each extra 8 pixels of a glyph's width (7 on the Apple II) takes one of a font's
   255 glyph columns.
 - The clip rectangle must lie on the screen.
@@ -342,6 +439,7 @@ way.
 
     make fontdemo FONT=file.pf   # build/fontdemo.xex; build/demo.xex uses the ROM's font
     make sizesdemo FONTS="a.pf b.pf"   # a line in each font, up to 16 rows (22K in all)
+    make stylesdemo FONT=file.pf       # the text styles in a font, next to plain text
     make test                    # 576 random drawings in sim65
 
     cl65 -t atari -I src/cc65 ... program.c build/propfont-atari.lib

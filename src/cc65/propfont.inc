@@ -4,7 +4,7 @@
 ; Every routine destroys A, X and Y. Set the zero-page parameters, then JSR.
 
 PF_VERSION_MAJOR = 0
-PF_VERSION_MINOR = 1
+PF_VERSION_MINOR = 2
 PF_VERSION_PATCH = 0
 
 .if .defined(__ATARI__)

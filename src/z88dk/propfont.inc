@@ -5,7 +5,7 @@
 ; On the MSX, pf_draw enables interrupts. The Adam needs z88dk's NMI handler.
 
     defc PF_VERSION_MAJOR = 0
-    defc PF_VERSION_MINOR = 1
+    defc PF_VERSION_MINOR = 2
     defc PF_VERSION_PATCH = 0
 
 IFDEF __MSX__

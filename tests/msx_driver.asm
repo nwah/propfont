@@ -1,5 +1,8 @@
 ; Runs the drawings in cases.bin (see run_msx.py); the emulator stops at case_done.
     INCLUDE "propfont.inc"
+IFDEF STYLED                        ; the style is in the mode's high 5 bits
+    INCLUDE "pf_style.inc"
+ENDIF
     PUBLIC PF_WORK, case_done, all_done, measured
     defc PF_WORK = $C000
 start:
@@ -38,6 +41,16 @@ case:
     ld a,(hl)
     inc hl
     push hl
+IFDEF STYLED
+    ld c,a
+    rrca
+    rrca
+    rrca
+    and 31
+    call pf_set_style
+    ld a,c
+    and 7
+ENDIF
     call pf_set_mode
     pop hl
     ld de,pf_clip_l
@@ -58,10 +71,18 @@ case:
     ld b,(hl)
     inc hl
     push hl
+IFDEF STYLED
+    call pf_draw_styled
+ELSE
     call pf_draw
+ENDIF
     pop hl
     push hl
+IFDEF STYLED
+    call pf_styled_width
+ELSE
     call pf_text_width
+ENDIF
     ld (measured),hl
     pop hl
 case_done:

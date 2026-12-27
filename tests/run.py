@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Draw random strings with the library in sim65 and compare every pixel with a
-plain model; then time typical text. Usage: run.py [seed]"""
+plain model; then time typical text. Then the same for the styled text of pf_style.
+Usage: run.py [--styled] [seed]   (--styled: only the styled part)"""
 import os, random, re, subprocess, sys
 from multiprocessing import Pool
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
 out = os.path.join(root, 'build', 'tests'); os.makedirs(out, exist_ok=True)
 LINES, W = 64, 320
-SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+STYLED_ONLY = '--styled' in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != '--styled']
+SEED = int(ARGS[0]) if ARGS else 1
+BOLD, ITALIC, UNDERLINE, STRIKE, OUTLINE = 1, 2, 4, 8, 16
 rnd = random.Random(SEED)
 
 def font(height, first, count, wide=False):
@@ -36,8 +40,52 @@ def font_bytes(f):
     if extra: head = [f['h'] | 0x80] + head[1:] + [len(extra)]
     return head + widths + extra + sum((own + more for own, more in rows), [])
 
+def styled(f, text, x, style, odd=1):
+    """Styled text as plain text: a font of one glyph, the whole line, the text that
+    draws it, and how many lines above y to draw it. Underline is where the screen x
+    is odd (0: where it is even)."""
+    h, bold = f['h'], style & BOLD
+    lead = 1 if style & OUTLINE else 0
+    pad = lead if h <= 14 else 0            # rows added above and below
+    glyphs = [c - f['first'] for c in text if 0 <= c - f['first'] < f['count']]
+    glyphs = [g for g in glyphs if f['w'][g]]
+    total = lead + sum(f['w'][g] + bold + lead for g in glyphs) if glyphs else 0
+    lean = (h - 1 + pad) // 3 if style & ITALIC and total else 0
+    ink = [0] * (h + 2 * pad)
+    for r in range(h):
+        for g in glyphs:
+            row = f['rows'][r][g]
+            if bold: row |= row << 1        # one pixel wider: row << 1 is the original
+            ink[r + pad] = ink[r + pad] << f['w'][g] + bold + lead | row << lead
+    if style & OUTLINE and total:           # the leftmost pixel is the top bit
+        padded = [0] + ink + [0]
+        ink = [(above | below | row << 1 | row >> 1) & ~row & (1 << total) - 1
+               for above, row, below in zip(padded, ink, padded[2:])]
+    if style & STRIKE: ink[pad + h // 2] |= (1 << total) - 1
+    if style & UNDERLINE:
+        ink[pad + h - 1] |= sum(1 << total - 1 - i for i in range(total) if (x + i) % 2 == odd)
+    rows = []
+    for r, line in enumerate(ink):
+        shift = max(0, (h - 1 - (r - pad)) // 3) if style & ITALIC else 0
+        rows.append([line << lean - shift if total else 0])
+    return (dict(h=len(ink), first=1, count=1, w=[total + lean], rows=rows),
+            b'\1' if total else b'', pad)
+
+def restyle(cases):
+    """Put a random style above the mode in each case's mode byte, rarely none"""
+    return [(c[0] | (0 if rnd.random() < .1 else rnd.randrange(1, 32)) << 3,) + c[1:]
+            for c in cases]
+
+def styled_heights(n, count):
+    """The font heights of styled batch n: batch after batch goes through all of 1-16"""
+    order = random.Random(SEED).sample(range(1, 17), 16)
+    return [order[(n * count + i) % 16] for i in range(count)]
+
 def model(case, fonts):
     mode, l, r, t, b, fi, x, y, text = case; f = fonts[fi]
+    if mode >> 3:
+        f, text, pad = styled(f, text, x, mode >> 3)
+        mode &= 7; y -= pad
     scr = bytearray(((i & 255) ^ ((i >> 8) * 37 + 11)) & 255 for i in range(LINES * 40))
     total = 0
     for c in text:
@@ -54,7 +102,7 @@ def model(case, fonts):
         total += f['w'][g]
     return bytes(scr) + bytes([total & 255, total >> 8])
 
-def build(cases, fonts, fill, name):
+def build(cases, fonts, fill, name, styling=False):
     w = lambda v: '%d,%d' % (v & 255, v >> 8 & 255)
     s = ['cases:']
     for i, (m, l, r, t, b, fi, x, y, text) in enumerate(cases):
@@ -67,15 +115,16 @@ def build(cases, fonts, fill, name):
         s += [' .byte ' + ','.join(map(str, v[k:k+32])) for k in range(0, len(v), 32)]
     d = os.path.join(out, name); os.makedirs(d, exist_ok=True)
     open(d + '/cases.inc', 'w').write('\n'.join(s) + '\n')
+    extra = ['--asm-define', 'STYLED=1', root + '/src/cc65/pf_style.s'] if styling else []
     subprocess.run(['cl65', '-t', 'sim6502', '-o', d + '/t', '--asm-include-dir', d,
                     '--asm-include-dir', root + '/src/cc65', '--asm-define', '__ATARI__=1', '--asm-define', f'LINES={LINES}',
                     '--asm-define', f'FILL={fill}', '--obj-path', d,
-                    here + '/driver.s', root + '/src/cc65/propfont.s'], check=True, cwd=d)
+                    *extra, here + '/driver.s', root + '/src/cc65/propfont.s'], check=True, cwd=d)
     return subprocess.run(['sim65', '-c', '-x', '100000000', d + '/t'], capture_output=True).stdout
 
-def random_batch(n):
-    rnd.seed(SEED * 1000 + n)
-    heights = rnd.sample(range(1, 17), 4)
+def random_batch(n, styling=False):
+    rnd.seed(SEED * 1000 + n + 500 * styling)
+    heights = styled_heights(n, 4) if styling else rnd.sample(range(1, 17), 4)
     fonts = [font(h, rnd.choice([1, 32, 65]), rnd.choice([40, 96, 191]), rnd.random() < .5)
              for h in heights]
     cases = []
@@ -96,9 +145,12 @@ def random_batch(n):
             x = rnd.choice([rnd.randrange(-60, 1), rnd.randrange(W - 60, W + 4)])
             y = rnd.randrange(0, LINES - d['h'])
         cases.append((rnd.randrange(5), l, r, t, b, f, x, y, text))
-    got = build(cases, fonts, 1, f'b{n}'); size = LINES * 40 + 2
+    if styling: cases = restyle(cases)
+    got = build(cases, fonts, 1, f's{n}' if styling else f'b{n}', styling); size = LINES * 40 + 2
     bad = [i for i, c in enumerate(cases) if got[i*size:(i+1)*size] != model(c, fonts)]
-    for i in bad[:3]: print('FAIL batch', n, 'case', i, cases[i][:8], len(cases[i][8]), 'chars')
+    for i in bad[:3]:
+        print('FAIL batch', f's{n}' if styling else n, 'case', i, (cases[i][0] & 7,) + cases[i][1:8],
+              len(cases[i][8]), 'chars', f'style {cases[i][0] >> 3}' if styling else '')
     return len(cases), len(bad)
 
 def charset_test():
@@ -129,18 +181,31 @@ def charset_test():
     print('fonts from character sets', 'match' if got == want else 'FAIL: differ from', 'the model')
     return got == want
 
-def timing():
+def timing(styling=False):
     rnd.seed(5)
     f = font(9, 32, 96); usual = [4, 6, 5, 6, 5, 5, 6, 5, 6, 5, 7, 5, 6, 3, 5, 6]
     f['w'] = [usual[i % 16] for i in range(96)]
     f['rows'] = [[rnd.getrandbits(w) for w in f['w']] for _ in range(9)]
     text = b'It was the best of times, it was the worst of times, it was'
-    def cycles(cs, f): return int(re.search(rb'(\d+) cycles', build(cs, [f], 0, 'time'))[1])
+    def cycles(cs, f):
+        got = build(cs, [f], 0, 'time-s' if styling else 'time', styling)
+        return int(re.search(rb'(\d+) cycles', got)[1])
     def per_character(mode, s, f):
         c = lambda n, s: cycles([(mode, 0, W, 0, LINES, 0, 3, 8, s)] * n, f)
         # pf_text_width runs in the driver too: about 38 cycles a character
         full = (c(21, s) - c(1, s)) / 20; none = (c(21, b'') - c(1, b'')) / 20
         return (full - none) / len(s)
+    if styling:
+        tall = dict(font(11, 32, 96), w=f['w'])
+        tall['rows'] = [[rnd.getrandbits(w) for w in f['w']] for _ in range(11)]
+        short = text[:44]
+        for name, style, face in (('bold', 1, f), ('italic', 2, f), ('b+i', 3, f),
+                                  ('under', 4, f), ('strike', 8, f), ('outline', 16, f),
+                                  ('b+i', 3, tall)):
+            assert 3 + styled(face, short, 3, style)[0]['w'][0] <= W, f'{name}: too wide'
+            print(f'{name:7} {per_character(1 | style << 3, short, face):5.0f} cycles a character '
+                  f"({face['h']} rows, {len(short)} characters)")
+        return
     for name, mode in ('OR', 0), ('COPY', 1), ('INVERT', 2), ('XOR', 3), ('ERASE', 4):
         print(f'{name:7} {per_character(mode, text, f):5.0f} cycles a character (9 rows, 59 characters)')
     wide = dict(font(9, 32, 96), w=[12] * 96)
@@ -148,10 +213,20 @@ def timing():
     print(f'COPY    {per_character(1, text[:26], wide):5.0f} cycles a 12-pixel character '
           '(wide font, 9 rows, 26 characters)')
 
-if __name__ == '__main__':
-    with Pool(4) as pool: results = pool.map(random_batch, range(12))
+def drawings(styling, batches):
+    with Pool(4) as pool:
+        results = pool.starmap(random_batch, [(n, styling) for n in range(batches)])
     n, bad = map(sum, zip(*results))
-    print(f'{n - bad} of {n} random drawings match the model')
-    good = charset_test()
-    timing()
+    print(f"{n - bad} of {n} {'styled' if styling else 'random'} drawings match the model",
+          flush=True)
+    return bad
+
+if __name__ == '__main__':
+    bad, good = 0, True
+    if not STYLED_ONLY:
+        bad = drawings(False, 12)
+        good = charset_test()
+        timing()
+    bad += drawings(True, 6)
+    timing(True)
     sys.exit(bad > 0 or not good)

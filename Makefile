@@ -28,7 +28,7 @@ $(error TARGET must be one of: $(TARGETS) $(ZTARGETS) coco)
 endif
 all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
 else
-all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(A2LIB) $(C64LIB)
+all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(A2LIB) $(C64LIB)
 ifneq ($(shell command -v z88dk-z80asm),)
 all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib)
 endif
@@ -55,14 +55,14 @@ $(foreach target,$(TARGETS),$(eval $(call library,$(target))))
 MACHINE_msx = __MSX__
 MACHINE_zx  = __SPECTRUM__
 MACHINE_adam = __ADAM__
-$(ZTARGETS:%=$(BUILD)/propfont-%.lib): $(BUILD)/propfont-%.lib: $(wildcard $(ZCORE)/p*.asm) $(ZCORE)/propfont.inc $(ZCORE)/screen2.inc src/%/screen.inc
+$(ZTARGETS:%=$(BUILD)/propfont-%.lib): $(BUILD)/propfont-%.lib: $(wildcard $(ZCORE)/p*.asm) $(ZCORE)/propfont.inc $(ZCORE)/pf_style.inc $(ZCORE)/screen2.inc src/%/screen.inc
 	@mkdir -p $(BUILD)/$*
 	z88dk-z80asm -x=$@ -O=$(BUILD)/$* -D$(MACHINE_$*) -I$(ZCORE) $(filter %.asm,$^)
 
-$(COCO)/%.o: $(CCORE)/%.asm $(CCORE)/propfont.inc
+$(COCO)/%.o: $(CCORE)/%.asm $(CCORE)/propfont.inc $(CCORE)/pf_style.inc
 	@mkdir -p $(COCO)
 	$(DEFOOGI) lwasm --format=obj --pragma=forwardrefmax -I$(CCORE) -o $@ $<
-$(COCOLIB): $(COCO)/propfont.o $(COCO)/propfont_c.o
+$(COCOLIB): $(addprefix $(COCO)/,propfont.o propfont_c.o pf_style.o pf_style_c.o)
 	rm -f $@
 	$(DEFOOGI) lwar -c $@ $^
 
@@ -71,7 +71,7 @@ $(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
 	ld65 -C demos/atari/demo.cfg -m $(BUILD)/demo.map -o $@ $(BUILD)/demo.o $(LIB)
 
 # GR.8 needs 8K at the top of memory, where cc65 would put its stack.
-$(BUILD)/hello.xex $(BUILD)/intl.xex: $(BUILD)/%.xex: demos/atari/%.c $(CORE)/propfont.h $(LIB)
+$(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex: $(BUILD)/%.xex: demos/atari/%.c $(CORE)/propfont.h $(CORE)/pf_style.h $(LIB)
 	cl65 -t atari -O -I $(CORE) -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ --obj-path $(BUILD) $< $(LIB)
 	@rm -f $(<:.c=.o)
 
@@ -113,6 +113,17 @@ intldemo: $(LIB)
 	cl65 -t atari -O -I $(CORE) -D FONTFILE --bin-include-dir $(BUILD)/intl --obj-path $(BUILD)/intl \
 	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $(BUILD)/fontdemo-intl.xex demos/atari/intl.c $(BUILD)/intl/font.s $(LIB)
 	@rm -f demos/atari/intl.o $(BUILD)/intl/font.o
+
+# What the text styles do to a font: make stylesdemo FONT=file.pf (up to 16 rows, ASCII)
+stylesdemo: $(LIB)
+	@test -f "$(FONT)" || { echo "usage: make stylesdemo FONT=file.pf"; exit 1; }
+	@mkdir -p $(BUILD)/styles
+	cp "$(FONT)" $(BUILD)/styles/font.pf
+	printf '.export _font, _font_name\n.rodata\n_font: .incbin "font.pf"\n_font_name: .byte "%s", 0\n' \
+	  "$$(basename "$(FONT)" .pf | tr '_-' '  ')" > $(BUILD)/styles/font.s
+	cl65 -t atari -O -I $(CORE) --bin-include-dir $(BUILD)/styles --obj-path $(BUILD)/styles \
+	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $(BUILD)/fontdemo-styles.xex demos/atari/stylesfont.c $(BUILD)/styles/font.s $(LIB)
+	@rm -f demos/atari/stylesfont.o $(BUILD)/styles/font.o
 
 # The z88dk demos: make msxdemo, zxdemo or adamdemo FONT=file.pf (8-12 rows, ASCII)
 # $(call zfont,target) makes what the demo includes
@@ -225,5 +236,5 @@ test-coco:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version fontdemo sizesdemo intldemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-apple2 test-c64 test-msx test-adam test-zx \
+.PHONY: all version fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-apple2 test-c64 test-msx test-adam test-zx \
         test-coco clean

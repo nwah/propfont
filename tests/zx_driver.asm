@@ -1,6 +1,9 @@
 ; Runs the drawings in cases.bin (see run_zx.py) in z88dk-ticks: after each, the
 ; screen, its attributes and the text's width go to port $55.
     INCLUDE "propfont.inc"
+IFDEF STYLED                        ; the style is in the mode's high 5 bits
+    INCLUDE "pf_style.inc"
+ENDIF
     PUBLIC PF_WORK, draw_start, draw_end, all_done
     defc PF_WORK = $E400
     defc CASES   = $A000
@@ -35,6 +38,16 @@ case:
     ld a,(hl)
     inc hl
     push hl
+IFDEF STYLED
+    ld c,a
+    rrca
+    rrca
+    rrca
+    and 31
+    call pf_set_style
+    ld a,c
+    and 7
+ENDIF
     call pf_set_mode
     pop hl
     ld de,pf_clip_l
@@ -59,7 +72,11 @@ case:
     ld hl,$2758                     ; must survive: BASIC needs it
     exx
 draw_start:
+IFDEF STYLED
+    call pf_draw_styled
+ELSE
     call pf_draw
+ENDIF
 draw_end:
     exx
     ld de,$2758
@@ -69,7 +86,11 @@ draw_end:
     jr nz,all_done                  ; the dumps that follow will be missing
     pop hl
     push hl
+IFDEF STYLED
+    call pf_styled_width
+ELSE
     call pf_text_width
+ENDIF
     ex de,hl
     ld hl,$4000
 dump:

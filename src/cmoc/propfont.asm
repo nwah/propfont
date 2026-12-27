@@ -39,6 +39,7 @@ rows    equ 51                  ; visible ones
 top     equ 52                  ; the first of them
 piece   equ 53                  ; next piece of a wide glyph
 left    equ 54
+* The optional pf_style.asm uses the rest of this page, from 64
 WORK    equ 8*256
 
 pf_init         EXPORT
@@ -54,17 +55,31 @@ pf_clip_r       EXPORT
 pf_clip_t       EXPORT
 pf_clip_b       EXPORT
 
+* What pf_style.asm needs to know
+pf_i_height     EXPORT
+pf_i_dpage      EXPORT
+pf_i_glyphs     EXPORT
+pf_i_first      EXPORT
+pf_i_count      EXPORT
+pf_i_widths     EXPORT
+pf_i_endmask    EXPORT
+pf_i_ghin       EXPORT
+pf_i_ghcr       EXPORT
+
         SECTION bss
 pf_clip_l rmb   2
 pf_clip_r rmb   2
 pf_clip_t rmb   1
 pf_clip_b rmb   1
 screen  rmb     2
+pf_i_glyphs
 glyphs  rmb     2               ; the font's glyph data
+pf_i_height
 height  rmb     1
 modeofs rmb     2               ; the mode's part of entries
 rcol    rmb     1               ; last column of the clip rectangle, and its mask
 rmask   rmb     1
+pf_i_dpage
 dpage   rmb     1               ; page of the direct page
 work    rmb     WORK+255        ; used from the first page boundary
         ENDSECTION
@@ -374,9 +389,12 @@ next    ldx     <str
         ldb     ,x+
         beq     finish
         stx     <str
+pf_i_first                      ; + 1: the operand
 first   subb    #0              ; these operands are set by pf_set_font
+pf_i_count
 count   cmpb    #0
         bhs     next
+pf_i_widths
 widths  ldx     #0
         abx
         lda     ,x
@@ -384,6 +402,7 @@ widths  ldx     #0
         cmpa    #8
         bhs     cross
         sta     <nshift         ; the glyph ends in this byte
+pf_i_ghin
 ghin    lda     #0
         mul
         addd    <gbase
@@ -397,6 +416,7 @@ toin0   jmp     >0
 cross   suba    #8              ; the glyph fills it
         bmi     wide
         sta     <nshift
+pf_i_ghcr
 ghcr    lda     #0
         mul
         addd    <gbase
@@ -628,6 +648,7 @@ ops     fcb     $EA,$A4,$12     ; orb ,y        what masked does in each mode
         fcb     $E8,$A4,$12     ; eorb ,y
         fcb     $53,$E4,$A4     ; comb, andb ,y
 startmask fcb   $FF,$7F,$3F,$1F,$0F,$07,$03,$01
+pf_i_endmask
 endmask fcb     $00,$80,$C0,$E0,$F0,$F8,$FC,$FE,$FF
 powers  fcb     0,128,64,32,16,8,4,2
         ENDSECTION

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draw random strings with the CoCo library in XRoar and compare the whole screen with a
-plain model; then time typical text. Usage: run_coco.py [seed]"""
+plain model; then time typical text. Then the same for the styled text of pf_style.
+Usage: run_coco.py [--styled] [seed]   (--styled: only the styled part)"""
 import contextlib
 import os
 import re
@@ -20,11 +21,13 @@ from pfcol import columns
 
 SOURCES = 'tests/coco_driver.asm', 'src/cmoc/propfont.asm'      # relative: see assemble()
 BUILD = 'build/tests/coco'
+STYLE_SOURCE = 'src/cmoc/pf_style.asm'
 OUT = os.path.join(ROOT, 'build', 'tests')
 XROAR = '/Applications/XRoar/XRoar.app/Contents/MacOS/xroar'
 BASE, MOST = 0x5E00, 0x1F00             # cases.bin and its largest size
 SIZE = 6144                             # the screen
 BATCHES = run_msx.BATCHES
+STYLED_BATCHES = run_msx.STYLED_BATCHES
 CLOCK = 894886                          # Hz
 FIELD = 262 * 57                        # CPU cycles in a video field
 FIELDS = 256                            # how long the driver times for
@@ -65,33 +68,36 @@ def segments(binary):
     return found, binary[at:]
 
 
-def assemble():
+def assemble(styling=False):
     """Build the driver and the library once; return the program.
     Paths are relative to ROOT, the only directory the defoogi container sees."""
     tool = [] if shutil.which('lwasm') else ['defoogi']
+    directory = BUILD + '-styled' if styling else BUILD
+    sources = SOURCES + (STYLE_SOURCE,) if styling else SOURCES
+    defines = ['-DSTYLED=1'] if styling else []
 
     def build(*command):
         subprocess.run(tool + list(command), cwd=ROOT, check=True)
 
-    os.makedirs(os.path.join(ROOT, BUILD), exist_ok=True)
+    os.makedirs(os.path.join(ROOT, directory), exist_ok=True)
     for old in 'driver.bin', 'driver.map':
-        if os.path.exists(f'{ROOT}/{BUILD}/{old}'):
-            os.remove(f'{ROOT}/{BUILD}/{old}')
+        if os.path.exists(f'{ROOT}/{directory}/{old}'):
+            os.remove(f'{ROOT}/{directory}/{old}')
     objects = []
-    for source in SOURCES:
-        objects.append(f'{BUILD}/{os.path.splitext(os.path.basename(source))[0]}.o')
-        build('lwasm', '--format=obj', '--pragma=forwardrefmax', '-Isrc/cmoc',
+    for source in sources:
+        objects.append(f'{directory}/{os.path.splitext(os.path.basename(source))[0]}.o')
+        build('lwasm', '--format=obj', '--pragma=forwardrefmax', '-Isrc/cmoc', *defines,
               '-o', objects[-1], source)
-    with open(f'{ROOT}/{BUILD}/test.link', 'w') as target:
+    with open(f'{ROOT}/{directory}/test.link', 'w') as target:
         target.write(LINK_SCRIPT)
-    build('lwlink', '--format=decb', f'--script={BUILD}/test.link', f'--map={BUILD}/driver.map',
-          '-o', f'{BUILD}/driver.bin', *objects)
-    with open(f'{ROOT}/{BUILD}/driver.map') as source:
+    build('lwlink', '--format=decb', f'--script={directory}/test.link',
+          f'--map={directory}/driver.map', '-o', f'{directory}/driver.bin', *objects)
+    with open(f'{ROOT}/{directory}/driver.map') as source:
         sections = re.findall(r'^Section: (\w+) .* load at (\w+), length (\w+)', source.read(), re.M)
     assert 'bss' in [name for name, _, _ in sections], 'no bss in the link map'
     for name, start, length in sections:
         assert int(start, 16) + int(length, 16) <= BASE, f'section {name} runs into cases.bin'
-    with open(f'{ROOT}/{BUILD}/driver.bin', 'rb') as source:
+    with open(f'{ROOT}/{directory}/driver.bin', 'rb') as source:
         program = source.read()
     for start, data in segments(program)[0]:
         assert start + len(data) <= BASE, 'the program runs into cases.bin'
@@ -175,18 +181,22 @@ def check(cases, font, output):
 
 
 def random_batch(job):
-    batch, program = job
-    font, wide, cases, data = run_msx.make_batch(batch, BASE, MOST)
+    batch, program, styling = job
+    font, wide, cases, data = run_msx.make_batch(batch, BASE, MOST, styling)
     with emulator_lock:
-        output = emulate(program, data, f'coco{batch}')
+        output = emulate(program, data, f'coco-s{batch}' if styling else f'coco{batch}')
     bad, boot = check(cases, font, output)
-    lines = [f"FAIL batch {batch} case {index}: mode,l,r,t,b,x,y={cases[index][:7]} "
-             f"{len(cases[index][7])} chars, height {font['h']} wide {wide}: {what}"
-             for index, what in bad[:3]]
+    label = f's{batch}' if styling else batch
+    lines = []
+    for index, what in bad[:3]:
+        case = cases[index]
+        style = f' style {case[0] >> 3},' if styling else ''
+        lines.append(f"FAIL batch {label} case {index}: mode,l,r,t,b,x,y={(case[0] & 7,) + case[1:7]} "
+                     f"{len(case[7])} chars,{style} height {font['h']} wide {wide}: {what}")
     return len(cases), len(bad), lines, boot
 
 
-def timing(program, boot):
+def timing(program, boot, styling=False):
     """The same texts, fonts and position as in run_zx.py. boot is the number of bytes
     that come before the driver's own."""
     text = b'It was the best of times, it was the worst of times, it was'
@@ -204,7 +214,7 @@ def timing(program, boot):
         case = (mode, 0, run_msx.W, 0, run_msx.H, 3, 8, string)
         data = bytearray(run_msx.serialise([case], columns(bytes(run.font_bytes(face))), BASE))
         data[2] = 0                     # a count of 0: a timing run
-        output = emulate(program, bytes(data), 'coco-time')
+        output = emulate(program, bytes(data), 'coco-time-s' if styling else 'coco-time')
         assert len(output) == boot + 2, f'timing: {len(output)} bytes received, want {boot + 2}'
         draws = int.from_bytes(output[-2:], 'big')
         assert draws, 'timing: nothing was drawn'
@@ -217,6 +227,14 @@ def timing(program, boot):
         print(f'{name:7} {each:5.0f} cycles a character, {CLOCK / each:5.0f} a second ({what})')
 
     narrow = font(9, [usual[i % 16] for i in range(96)])
+    if styling:
+        short = text[:36]
+        tall = font(11, narrow['w'])
+        for name, style, face in (('bold', 1, narrow), ('italic', 2, narrow), ('b+i', 3, narrow),
+                                  ('under', 4, narrow), ('strike', 8, narrow),
+                                  ('outline', 16, narrow), ('b+i', 3, tall)):
+            report(name, 1 | style << 3, short, face, f"{face['h']} rows, {len(short)} characters")
+        return
     for name, mode in ('OR', 0), ('COPY', 1), ('INVERT', 2), ('XOR', 3), ('ERASE', 4):
         report(name, mode, text[:46], narrow, '9 rows, 46 characters')
     for height in 8, 11, 16:
@@ -224,20 +242,29 @@ def timing(program, boot):
     report('COPY', 1, text[:20], font(9, [12] * 96), '12 pixels wide, 9 rows, 20 characters')
 
 
-def main():
-    program = assemble()
+def drawings(styling, batches):
+    """Build, run the batches and time; return the number of wrong drawings"""
+    program = assemble(styling)
     with Pool(4, set_lock, (Lock(),)) as pool:
-        results = pool.map(random_batch, [(batch, program) for batch in range(BATCHES)])
+        results = pool.map(random_batch,
+                           [(batch, program, styling) for batch in range(batches)])
     for result in results:
         for line in result[2]:
             print(line)
     total, wrong = (sum(result[i] for result in results) for i in range(2))
-    print(f'{total - wrong} of {total} random drawings match the model', flush=True)
+    kind = 'styled' if styling else 'random'
+    print(f'{total - wrong} of {total} {kind} drawings match the model', flush=True)
     boots = {result[3] for result in results if result[3] is not None}
     if len(boots) != 1:
         print(f'FAIL: cannot tell how many bytes come before the driver\'s: {sorted(boots)}')
         sys.exit(1)
-    timing(program, boots.pop())
+    timing(program, boots.pop(), styling)
+    return wrong
+
+
+def main():
+    wrong = 0 if run.STYLED_ONLY else drawings(False, BATCHES)
+    wrong += drawings(True, STYLED_BATCHES)
     sys.exit(wrong > 0)
 
 

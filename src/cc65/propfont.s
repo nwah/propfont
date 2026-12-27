@@ -36,6 +36,12 @@ keep:   .res 1
 piece:  .res 1                 ; next piece of a wide glyph
 tmp:    .res 2
 
+; What the optional pf_style.s needs to know. It keeps nothing in zero page.
+.exportzp pf_zp_free = dst, pf_zp_now = now, pf_zp_later = later
+.export pf_i_first = first, pf_i_count = count, pf_i_pieces = pieces, pf_i_height = height
+.export pf_i_widths = width+1, pf_i_page = page, pf_i_set_widths = sf_narrow
+.export pf_i_endmask = endmask
+
 .if .defined(__ATARI__)
         .include "../atari/screen.inc"
 .elseif .defined(__APPLE2__)
@@ -138,7 +144,7 @@ pf_set_font:
         sta pieces
         ldx #4                  ; header size
         lda height
-        bpl @narrow
+        bpl sf_narrow
         and #$7F                ; wide variant: a fifth byte, the extra pieces
         sta height
         ldy #4
@@ -147,7 +153,7 @@ pf_set_font:
         adc count
         sta pieces
         inx
-@narrow:
+sf_narrow:                      ; pf_ptr + X = the widths. pf_style.s comes in here
         txa
         clc
         adc pf_ptr

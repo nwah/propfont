@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draw random strings with the Apple II (hi-res) library in sim65 and compare every pixel
-with a plain model; then time typical text. Usage: run_apple2.py [seed]"""
+with a plain model; then time typical text. Then the same for the styled text of pf_style.
+Usage: run_apple2.py [--styled] [seed]   (--styled: only the styled part)"""
 import os
 import re
 import subprocess
@@ -17,6 +18,7 @@ from pf7 import pack, unpack
 
 WIDTH, HEIGHT, PAGE = 280, 192, 0x2000
 BATCHES, CASES = 12, 24
+STYLED_BATCHES = BATCHES // 2
 CLOCK = 1020484                 # Hz; the screen takes no cycles from the 6502
 rnd, SEED = run.rnd, run.SEED
 
@@ -50,9 +52,27 @@ def converted_font(height, wide):
     return original
 
 
+def styled(font, text, start, style):
+    """run.styled() for this file's fonts. Underline is where the screen x is even."""
+    height, first, baseline, glyphs = font
+    packed = [[int(''.join(map(str, glyph[row])) or '0', 2) for glyph in glyphs]
+              for row in range(height)]
+    face = dict(h=height, first=first, count=len(glyphs),
+                w=[len(glyph[0]) for glyph in glyphs], rows=packed)
+    line, text, pad = run.styled(face, text, start, style, odd=0)
+    width = line['w'][0]
+    glyph = [[row[0] >> width - 1 - at & 1 for at in range(width)] for row in line['rows']]
+    return (line['h'], line['first'], baseline, [glyph]), text, pad
+
+
 def model(case, fonts):
     mode, left, right, top, bottom, number, start, line, text = case
-    height, first, _, glyphs = fonts[number]
+    font = fonts[number]
+    if mode >> 3:
+        font, text, pad = styled(font, text, start, mode >> 3)
+        mode &= 7
+        line -= pad
+    height, first, _, glyphs = font
     screen = bytearray(((at & 255) ^ ((at >> 8) * 37 + 11)) & 255 for at in range(PAGE))
     total = 0
     for char in text:
@@ -75,7 +95,7 @@ def model(case, fonts):
     return bytes(screen) + bytes([total & 255, total >> 8])
 
 
-def simulate(cases, fonts, fill, name):
+def simulate(cases, fonts, fill, name, styling=False):
     def word(value):
         return '%d,%d' % (value & 255, value >> 8 & 255)
     lines = ['cases:']
@@ -94,19 +114,23 @@ def simulate(cases, fonts, fill, name):
     os.makedirs(work, exist_ok=True)
     with open(work + '/cases.inc', 'w') as target:
         target.write('\n'.join(lines) + '\n')
+    extra = ['--asm-define', 'STYLED=1', SOURCE + '/pf_style.s'] if styling else []
     subprocess.run(['cl65', '-t', 'sim6502', '-o', work + '/test',
                     '--asm-include-dir', work, '--asm-include-dir', SOURCE,
                     '--asm-define', '__APPLE2__=1', '--asm-define', f'FILL={fill}', '--obj-path', work,
-                    HERE + '/apple2_driver.s', SOURCE + '/propfont.s'], check=True, cwd=work)
+                    *extra, HERE + '/apple2_driver.s', SOURCE + '/propfont.s'], check=True, cwd=work)
     return subprocess.run(['sim65', '-c', '-x', '200000000', work + '/test'],
                           capture_output=True).stdout
 
 
-def random_batch(batch):
-    rnd.seed(SEED * 1000 + batch)
+def random_batch(batch, styling=False):
+    rnd.seed(SEED * 1000 + batch + 500 * styling)
+    heights = run.styled_heights(batch, 4) if styling else None
     fonts = [random_font(height, rnd.choice([1, 32, 65]), rnd.choice([40, 96, 191]),
-                         rnd.random() < .5) for height in rnd.sample(range(1, 17), 2)]
-    fonts += [converted_font(rnd.randrange(1, 17), wide) for wide in (False, True)]
+                         rnd.random() < .5)
+             for height in (heights[:2] if styling else rnd.sample(range(1, 17), 2))]
+    fonts += [converted_font(heights[2 + wide] if styling else rnd.randrange(1, 17), wide)
+              for wide in (False, True)]
     cases = []
     for index in range(CASES):
         number = rnd.randrange(len(fonts))
@@ -128,16 +152,21 @@ def random_batch(batch):
             left, right, top, bottom = 0, WIDTH, 0, HEIGHT
             start = rnd.choice([rnd.randrange(-60, 1), rnd.randrange(WIDTH - 60, WIDTH + 4)])
         cases.append((rnd.randrange(5), left, right, top, bottom, number, start, line, text))
-    got = simulate(cases, fonts, 1, f'apple2-{batch}')
+    if styling:
+        cases = run.restyle(cases)
+    label = f's{batch}' if styling else batch
+    got = simulate(cases, fonts, 1, f'apple2-{label}', styling)
     size = PAGE + 2
     bad = [index for index, case in enumerate(cases)
            if got[index * size:(index + 1) * size] != model(case, fonts)]
     for index in bad[:3]:
-        print('FAIL batch', batch, 'case', index, cases[index])
+        case = cases[index]
+        print('FAIL batch', label, 'case', index, (case[0] & 7,) + case[1:],
+              f'style {case[0] >> 3}' if styling else '')
     return len(cases), len(bad)
 
 
-def timing():
+def timing(styling=False):
     """The same font, text and position as in run.py, so that the figures compare"""
     text = b'It was the best of times, it was the worst of times, it was'
     usual = [4, 6, 5, 6, 5, 5, 6, 5, 6, 5, 7, 5, 6, 3, 5, 6]
@@ -149,7 +178,8 @@ def timing():
 
     def cycles(count, string, mode, face):
         case = (mode, 0, WIDTH, 0, HEIGHT, 0, 3, 8, string)
-        output = simulate([case] * count, [face], 0, 'apple2-time')
+        name = 'apple2-time-s' if styling else 'apple2-time'
+        output = simulate([case] * count, [face], 0, name, styling)
         return int(re.search(rb'(\d+) cycles', output)[1])
 
     def report(name, mode, string, face, what):
@@ -160,6 +190,16 @@ def timing():
         print(f'{name:7} {each:5.0f} cycles a character, {CLOCK / each:5.0f} a second ({what})')
 
     narrow = font(9, (usual * 6)[:96])
+    if styling:
+        short = text[:36]
+        tall = font(11, (usual * 6)[:96])
+        for name, style, face in (('bold', 1, narrow), ('italic', 2, narrow), ('b+i', 3, narrow),
+                                  ('under', 4, narrow), ('strike', 8, narrow),
+                                  ('outline', 16, narrow), ('b+i', 3, tall)):
+            width = len(styled(face, short, 3, style)[0][3][0][0])
+            assert 3 + width <= WIDTH, f'{name}: the text is {width} pixels wide'
+            report(name, 1 | style << 3, short, face, f'{face[0]} rows, {len(short)} characters')
+        return
     # 59 characters of this font are wider than the Apple's screen: 50 fit
     for name, mode in ('OR', 0), ('COPY', 1), ('INVERT', 2), ('XOR', 3), ('ERASE', 4):
         report(name, mode, text[:50], narrow, '9 rows, 50 characters')
@@ -168,10 +208,20 @@ def timing():
     report('COPY', 1, text[:22], font(9, [12] * 96), '12 pixels wide, 9 rows, 22 characters')
 
 
-if __name__ == '__main__':
+def drawings(styling, batches):
     with Pool(4) as pool:
-        results = pool.map(random_batch, range(BATCHES))
+        results = pool.starmap(random_batch, [(batch, styling) for batch in range(batches)])
     total, wrong = map(sum, zip(*results))
-    print(f'{total - wrong} of {total} random drawings match the model')
-    timing()
+    kind = 'styled' if styling else 'random'
+    print(f'{total - wrong} of {total} {kind} drawings match the model', flush=True)
+    return wrong
+
+
+if __name__ == '__main__':
+    wrong = 0
+    if not run.STYLED_ONLY:
+        wrong = drawings(False, BATCHES)
+        timing()
+    wrong += drawings(True, STYLED_BATCHES)
+    timing(True)
     sys.exit(wrong > 0)
