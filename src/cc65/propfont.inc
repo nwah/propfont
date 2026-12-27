@@ -1,5 +1,6 @@
 ; propfont: fast proportional text for 1-bit-per-pixel screens (ca65 interface)
-; For the Atari's GRAPHICS 8 and the Apple II's hi-res: ca65 -t says which.
+; For the Atari's GRAPHICS 8, the Apple II's hi-res and the C64's bitmap mode:
+; ca65 -t says which.
 ; Every routine destroys A, X and Y. Set the zero-page parameters, then JSR.
 
 PF_VERSION_MAJOR = 0
@@ -8,6 +9,7 @@ PF_VERSION_PATCH = 0
 
 .if .defined(__ATARI__)
 PF_SCREEN_WIDTH  = 320
+PF_SCREEN_HEIGHT = 192
 .global   pf_set_stride    ; A = bytes per line (max 48); pf_init sets 40
 .global   pf_from_charset  ; pf_ptr = 868-byte buffer, pf_str = 1K Atari character set
 PF_CHARSET_SIZE  = 4+96+96*8
@@ -16,15 +18,21 @@ PF_CHARSET_SIZE  = 4+96+96*8
 PF_INTL_CHARSET_SIZE = 4+128+128*8
 .elseif .defined(__APPLE2__)
 PF_SCREEN_WIDTH  = 280
-.else
-.fatal "propfont: no support for this target (use ca65 -t atari or -t apple2)"
-.endif
 PF_SCREEN_HEIGHT = 192
+.elseif .defined(__C64__)
+PF_SCREEN_WIDTH  = 320
+PF_SCREEN_HEIGHT = 200
+.global   pf_from_charset  ; pf_ptr = 1687-byte buffer, pf_str = C64 character set with
+                           ; lowercase; the ROM's is at $D800. The font is in PETSCII order
+PF_CHARSET_SIZE  = 4+187+187*8
+.else
+.fatal "propfont: no support for this target (use ca65 -t atari, -t apple2 or -t c64)"
+.endif
 
 .globalzp pf_ptr, pf_str, pf_x, pf_y
 .global   pf_init          ; pf_ptr = screen. Builds tables.
 .global   pf_set_screen    ; pf_ptr = screen; keeps the tables
-.global   pf_line          ; A = line, 0-191 -> A/X = its address
+.global   pf_line          ; A = line, from 0 -> A/X = its address
 .global   pf_set_font      ; pf_ptr = font
 .global   pf_set_mode      ; A = PF_*
 .global   pf_set_clip      ; uses pf_clip_l/r (words, right exclusive), pf_clip_t/b (bytes)
@@ -38,6 +46,8 @@ PF_INVERT = 2              ; as PF_COPY, inverted
 PF_XOR    = 3              ; flip text pixels
 PF_ERASE  = 4              ; clear text pixels, keep the background
 
+; ca65 -t c64 makes strings PETSCII: use a font in that order, see tools/pfpet.py.
+
 ; Apple II: PF_COPY and PF_INVERT clear bit 7 of the bytes they write, the others keep it.
 
 PF_MAX_HEIGHT   = 16
@@ -45,8 +55,8 @@ PF_MAX_HEIGHT   = 16
 ; Font: height (1-16), first character, glyph count (1-255), ascent, then count
 ; widths (0-N), then for each row from the top, count bytes (one per glyph).
 ; No pixels at or beyond a glyph's width.
-;   Atari:    N = 8, bit 7 leftmost: a .pf font
-;   Apple II: N = 7, bit 0 leftmost: a .pf7 font, made from a .pf by tools/pf7.py
+;   Atari, C64: N = 8, bit 7 leftmost: a .pf font
+;   Apple II:   N = 7, bit 0 leftmost: a .pf7 font, made from a .pf by tools/pf7.py
 ;
 ; With glyphs wider than N pixels: the height has bit 7 set, and a fifth header
 ; byte counts the extra pieces (1-113). The widths and each row then have

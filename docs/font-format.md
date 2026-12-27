@@ -1,7 +1,7 @@
 # The .pf font format
 
 A `.pf` file is a 1-bit-per-pixel proportional font, stored exactly as the Atari
-renderer uses it. There is no magic number, checksum or compression, and every
+and C64 renderers use it. There is no magic number, checksum or compression, and every
 field is one byte. The library doesn't check a font, so a bad file draws garbage.
 
 ## Layout
@@ -90,8 +90,9 @@ the widths and of each row into the drawing code. So:
 
 ## Making a font
 
-- `pf_from_charset` builds one at run time from a 1K Atari character set, in a
-  buffer of `PF_CHARSET_SIZE` (868) bytes: 96 glyphs from character 32, 8 rows.
+- `pf_from_charset` builds one at run time from a 1K Atari or a C64 character set, in a
+  buffer of `PF_CHARSET_SIZE` bytes: 8 rows, and 96 glyphs from character 32 (868 bytes), or
+  on the C64 187 from $A4 (1,687 bytes).
   It trims blank columns and adds a 1-pixel gap where there is room.
 - `python3 tools/macfont.py --propfont FILE` converts classic Mac bitmap fonts,
   printable ASCII only. It needs Pillow. `--gap N` sets a minimum gap between letters.
@@ -119,6 +120,14 @@ table of glyph addresses in the work RAM; the glyph data is still read from the
 font itself, so that must stay in memory too.
 
 On the CoCo, pass it in X. Nothing is copied, so the whole font must stay in memory.
+
+## C64: .pf in PETSCII order
+
+The format is the Atari's, but the characters are in PETSCII order, as cc65 makes strings
+on the C64. `tools/pfpet.py IN.pf OUT.pf` converts a font. It starts at $A4 and has 187
+glyphs, so after `|` at $DD it goes on past 255 to the space at $20 and ends at `^`, $5E.
+Codes without a character have width 0. An 11-row font takes 2,248 bytes instead of 1,156.
+`pf_from_charset` makes its font in the same order.
 
 ## Apple II: .pf7
 

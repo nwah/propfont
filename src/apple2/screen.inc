@@ -13,6 +13,11 @@ TABLE_PAGES = 7
         sta later+1
 .endmacro
 
+.macro FIRST_COLUMN             ; a column is its own offset from dst
+.endmacro
+.macro COLUMN_OFFSET
+.endmacro
+
 .macro NEXT_LINE                ; yy + 1, and pf_ptr = its address. Keeps X.
         .local block, done
         inc yy

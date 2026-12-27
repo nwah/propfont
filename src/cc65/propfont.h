@@ -1,5 +1,6 @@
 /* propfont: fast proportional text for 1-bit-per-pixel screens (cc65)
-   For the Atari's GRAPHICS 8 and the Apple II's hi-res: cl65 -t says which. */
+   For the Atari's GRAPHICS 8, the Apple II's hi-res and the C64's bitmap mode:
+   cl65 -t says which. */
 #ifndef PROPFONT_H
 #define PROPFONT_H
 
@@ -12,10 +13,15 @@
 #define PF_SCREEN_WIDTH   320
 #elif defined(__APPLE2__)
 #define PF_SCREEN_WIDTH   280
+#elif defined(__C64__)
+#define PF_SCREEN_WIDTH   320
+#define PF_SCREEN_HEIGHT  200
 #else
-#error "propfont: no support for this target (use -t atari or -t apple2)"
+#error "propfont: no support for this target (use -t atari, -t apple2 or -t c64)"
 #endif
+#ifndef PF_SCREEN_HEIGHT
 #define PF_SCREEN_HEIGHT  192
+#endif
 
 #define PF_OR      0  /* set text pixels, keep the background */
 #define PF_COPY    1  /* text and its background box (fastest) */
@@ -27,24 +33,34 @@
 void __fastcall__ pf_init(void *screen);
 /* Draw somewhere else from now on, for example another page. */
 void __fastcall__ pf_set_screen(void *screen);
-/* Address of a line, 0-191 */
+/* Address of a line, from 0. On the C64, the bytes of a line are 8 apart. */
 unsigned char* __fastcall__ pf_line(unsigned char y);
-/* Atari: a .pf font. Apple II: a .pf7 font, made from a .pf by tools/pf7.py */
+/* Atari: a .pf font. C64: the same, in PETSCII order, made by tools/pfpet.py. Apple II: a .pf7 font, made from a .pf by tools/pf7.py */
 void __fastcall__ pf_set_font(const void *font);
 void __fastcall__ pf_set_mode(unsigned char mode);
 /* Right and bottom are exclusive. The rectangle must lie on the screen. */
 void __fastcall__ pf_set_clip(unsigned left, unsigned char top,
                               unsigned right, unsigned char bottom);
-/* x, y: top left of the text; may be negative or off screen. */
+/* x, y: top left of the text; may be negative or off screen.
+   On the C64 cc65 makes strings PETSCII, so use a font in that order: see tools/pfpet.py. */
 void __fastcall__ pf_draw(int x, int y, const char *text);
 unsigned __fastcall__ pf_text_width(const char *text);
+
+#if defined(__ATARI__) || defined(__C64__)
+#ifdef __C64__
+#define PF_CHARSET_SIZE (4 + 187 + 187 * 8)
+#else
+#define PF_CHARSET_SIZE (4 + 96 + 96 * 8)
+#endif
+/* Make a proportional font from a character set in the machine's own order. Atari: 1K
+   (ROM: 0xE000). C64: one with lowercase (ROM: 0xD800, read with interrupts off); the
+   font is in PETSCII order. */
+void __fastcall__ pf_from_charset(void *font, const void *charset);
+#endif
 
 #ifdef __ATARI__
 /* Bytes per line, at most 48. pf_init sets 40: call this after it. */
 void __fastcall__ pf_set_stride(unsigned char bytes_per_line);
-#define PF_CHARSET_SIZE (4 + 96 + 96 * 8)
-/* Make a proportional font from a 1K Atari character set (ROM: 0xE000). */
-void __fastcall__ pf_from_charset(void *font, const void *charset);
 #define PF_INTL_CHARSET_SIZE (4 + 128 + 128 * 8)
 /* The same from an international character set (XL/XE ROM: 0xCC00): characters 1-128.
    Its a acute is code 0, which ends a string: write it as 128 ("\x80"). */

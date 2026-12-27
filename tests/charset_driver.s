@@ -1,11 +1,15 @@
-; Makes both kinds of font from the character set in charset.inc under sim65 and
+; Makes a font of each kind the machine has from the character set in charset.inc under sim65 and
 ; writes them out.
 .include "propfont.inc"
 .import exit
 .importzp c_sp
 .export startup
 _write = $FFF7
+.ifdef PF_INTL_CHARSET_SIZE
 SIZE = PF_CHARSET_SIZE + PF_INTL_CHARSET_SIZE
+.else
+SIZE = PF_CHARSET_SIZE
+.endif
 
 .macro MAKE routine, buffer
         lda #<(buffer)
@@ -25,7 +29,9 @@ startup:
         ldx #$FF
         txs
         MAKE pf_from_charset, fonts
+.ifdef PF_INTL_CHARSET_SIZE
         MAKE pf_from_intl_charset, fonts+PF_CHARSET_SIZE
+.endif
         lda #<args
         sta c_sp
         lda #>args

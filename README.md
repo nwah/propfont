@@ -14,6 +14,7 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens.
 |---|---|---|---|
 | [Atari 8-bit](#atari-8-bit) | GRAPHICS 8 (ANTIC F), 320x192 | cc65 | 2,820 |
 | [Apple II](#apple-ii) | hi-res, 280x192 | cc65 | 2,400 |
+| [Commodore 64](#commodore-64) | bitmap mode, 320x200 | cc65 | 2,330 |
 | [MSX](#msx) | SCREEN 2, 256x192 | z88dk | 2,750 |
 | [ZX Spectrum](#zx-spectrum) | 256x192 | z88dk | 3,010 |
 | [Coleco Adam](#coleco-adam) | graphics mode 2, 256x192 | z88dk | 2,730 |
@@ -21,15 +22,15 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens.
 
 The speeds are what the demos show with the same narrow 11-row font (4 pixels a
 character on average), in PF_COPY with the screen on. They were measured in
-emulators: an NTSC 800XL, an enhanced IIe, an MSX1 at 60 Hz, a 48K Spectrum,
+emulators: an NTSC 800XL, an enhanced IIe, an NTSC C64, an MSX1 at 60 Hz, a 48K Spectrum,
 an Adam and an NTSC CoCo 2 at 0.89 MHz.
 
 ## Build
 
     make                 # every library, and the Atari's demo.xex, hello.xex and intl.xex
-    make TARGET=atari    # only build/propfont-atari.lib (or apple2, msx, zx, adam, coco)
+    make TARGET=atari    # only build/propfont-atari.lib (or apple2, c64, msx, zx, adam, coco)
 
-Needs cc65 on `PATH` for the Atari and Apple II, and z88dk for the MSX, ZX
+Needs cc65 on `PATH` for the Atari, Apple II and C64, and z88dk for the MSX, ZX
 Spectrum and Adam (skipped without it). The CoCo needs cmoc and lwtools: `make` skips it
 if they are not on `PATH`, but `make TARGET=coco` also finds them in the
 [defoogi](https://github.com/FozzTexx/defoogi) container. The tests and font tools also need Python 3. Each
@@ -78,6 +79,7 @@ No fonts are included. Get one as a `.pf` file, then convert it if your machine 
    | Machine | Format | Command |
    |---|---|---|
    | Atari 8-bit | `.pf` | none, use it as it is |
+   | C64 | `.pf`, in PETSCII order | `python3 tools/pfpet.py IN.pf OUT.pf` |
    | Apple II | `.pf7` | `python3 tools/pf7.py IN.pf OUT.pf7` |
    | MSX, ZX Spectrum, Coleco Adam, CoCo | `.pfc` | `python3 tools/pfcol.py IN.pf OUT.pfc` |
 
@@ -113,7 +115,7 @@ the same names; how to call them is [below](#from-assembly).
   - [`pf_set_clip`](#pf_set_clip): set the clip rectangle
 - [Measuring](#measuring)
   - [`pf_text_width`](#pf_text_width): get the width of a string
-  - [`pf_line`](#pf_line): get the address of a screen line (Atari, Apple II and CoCo)
+  - [`pf_line`](#pf_line): get the address of a screen line (Atari, Apple II, C64 and CoCo)
 
 ### Setup
 
@@ -131,6 +133,7 @@ nothing is drawn.
 |---|---|
 | Atari | the address of the screen memory, for example `(void *)PEEKW(88)` after GRAPHICS 8 |
 | Apple II | `(void *)0x2000` or `(void *)0x4000`, the two hi-res pages |
+| C64 | the address of the bitmap, a multiple of 8K, for example `(void *)0xA000` |
 | MSX | `PF_SCREEN`, the pattern table in VRAM ($0000); $2000 also works |
 | Coleco Adam | `PF_SCREEN`, the pattern table in VRAM ($0000) |
 | CoCo | the address given to `pmode(4, ...)`, for example `(void *)0x0E00` |
@@ -164,7 +167,7 @@ void pf_set_font(const void *font);
 
 Chooses the font for drawing and measuring. Call it after `pf_init`. The font isn't
 copied, so keep it in memory, unmoved, while you use it. It isn't checked either. It
-must be in the machine's own format: `.pf` on the Atari, `.pf7` on the Apple II,
+must be in the machine's own format: `.pf` on the Atari and C64 (there in PETSCII order), `.pf7` on the Apple II,
 `.pfc` on the MSX, ZX Spectrum, Adam and CoCo.
 
 <a id="pf_from_charset"></a>
@@ -175,11 +178,12 @@ void pf_from_charset(void *font, const void *charset);
 
 *Not on the Apple II or CoCo.* Makes a proportional font from 8x8 characters: it trims the blank columns of each and
 adds one on the right where there is room. `font` is a buffer of `PF_CHARSET_SIZE`
-(868) bytes for the result. It doesn't select the font: call `pf_set_font` next.
+(868, or 1,687 on the C64) bytes for the result. It doesn't select the font: call `pf_set_font` next.
 
 | Machine | `charset` |
 |---|---|
 | Atari | a 1K character set in the Atari's order; the ROM's is at $E000 |
+| C64 | a character set with lowercase, in screen code order; the ROM's is at $D800. The font is in PETSCII order |
 | MSX | characters 32-127, 768 bytes; the ROM's are at `*(unsigned char **)4 + 256` |
 | ZX Spectrum | characters 32-127, 768 bytes; the ROM's are at $3D00 |
 | Coleco Adam | characters 32-127, 768 bytes, for example z88dk's `font_8x8_coleco_adam_system` |
@@ -248,7 +252,7 @@ void pf_set_clip(unsigned left, unsigned top, unsigned right, unsigned bottom);
 
 Limits drawing to a rectangle, in pixels. `right` and `bottom` are just outside it, so
 the whole screen is `pf_set_clip(0, 0, PF_SCREEN_WIDTH, PF_SCREEN_HEIGHT)`. It must lie
-on the screen. An empty rectangle draws nothing. (On the Atari, Apple II and CoCo, `top` and
+on the screen. An empty rectangle draws nothing. (On the Atari, Apple II, C64 and CoCo, `top` and
 `bottom` are `unsigned char`.)
 
 ### Measuring
@@ -273,17 +277,18 @@ Nothing is drawn by measuring, and the clip rectangle doesn't matter.
 unsigned char *pf_line(unsigned char y);
 ```
 
-*Atari, Apple II and CoCo.* Returns the address of a screen line, 0-191, for drawing other things yourself.
+*Atari, Apple II, C64 and CoCo.* Returns the address of a screen line, from 0, for drawing other things
+yourself. On the C64, each byte of a line is 8 after the last.
 
 ### From assembly
 
-| Routine | Atari, Apple II (`src/cc65/propfont.inc`) | MSX, ZX Spectrum, Adam (`src/z88dk/propfont.inc`) |
+| Routine | Atari, Apple II, C64 (`src/cc65/propfont.inc`) | MSX, ZX Spectrum, Adam (`src/z88dk/propfont.inc`) |
 |---|---|---|
 | `pf_init` | `pf_ptr` = screen | HL = screen |
 | `pf_set_screen` | `pf_ptr` = screen | HL = screen |
 | `pf_set_stride` | A = bytes per line (Atari) | – |
 | `pf_set_font` | `pf_ptr` = font | HL = font |
-| `pf_from_charset` | `pf_ptr` = buffer, `pf_str` = character set (Atari) | DE = buffer, HL = characters |
+| `pf_from_charset` | `pf_ptr` = buffer, `pf_str` = character set (Atari, C64) | DE = buffer, HL = characters |
 | `pf_from_intl_charset` | as `pf_from_charset` (Atari) | – |
 | `pf_from_full_charset` | – | DE = buffer, HL = characters (MSX) |
 | `pf_draw` | `pf_x`, `pf_y`, `pf_str` = text | DE = x, BC = y, HL = text |
@@ -319,7 +324,7 @@ when a glyph fills a byte.
 There are three cores: `src/cc65/propfont.s` for the 6502, `src/z88dk/propfont.asm`
 for the Z80 and `src/cmoc/propfont.asm` for the 6809, which shifts with `MUL` as well as
 tables. For the first two, what depends on a machine's screen is in its `screen.inc`, in
-`src/atari`, `src/apple2`, `src/msx`, `src/zx` and `src/adam`. The demos are in `demos`, laid out the same
+`src/atari`, `src/apple2`, `src/c64`, `src/msx`, `src/zx` and `src/adam`. The demos are in `demos`, laid out the same
 way.
 
 ## Limits
@@ -463,6 +468,80 @@ cycles from the CPU.
 
 The demo times itself by the vertical blank, so only on a IIe. It has not been
 timed on a real machine.
+
+## Commodore 64
+
+![The C64 demo](docs/images/demo-c64.png)
+
+    make c64demo FONT=file.pf    # build/fontdemo-c64.prg
+    make build/hello-c64.prg     # the smallest program, with the ROM's characters
+    make test-c64                # 288 random drawings in sim65
+
+    cl65 -t c64 -C src/c64/propfont.cfg -I src/cc65 ... program.c build/propfont-c64.lib
+
+It draws in the VIC-II's bitmap mode, 320x200. The interface is the Atari's, without
+`pf_set_stride`. See `demos/c64/hello.c`, which also sets up the screen.
+
+- Fonts are `.pf` files in PETSCII order, converted by `tools/pfpet.py`, because cc65 makes
+  C64 strings PETSCII. So strings, the keyboard and PETSCII files need no translation. Such
+  a font has 187 characters, from $A4 through 255 and on to $5E. It is about twice the size,
+  and draws about 1% slower.
+- To avoid that, use an ordinary `.pf` font and ASCII strings: include
+  `<ascii_charmap.h>` after the other system headers, or in assembly
+  `.include "ascii_charmap.inc"`.
+- Capitals are at $C1-$DA, where cc65 has them. Their other codes, $61-$7A, are skipped.
+- `pf_from_charset` makes a font from the ROM's characters at $D800, or from any set with
+  lowercase in the same order. It has the graphics characters too, so `_` and `|` work, but
+  ``\ ` { } ~`` come out as the graphics that the C64 has at their codes, and `^` as an
+  up arrow. The ROM is read with interrupts off, for one character at a time.
+- Uses 90 bytes of zero page, about 2.9K of code and tables, and 4.7K of BSS. cc65 gives C
+  programs only 26 bytes of zero page: `propfont.cfg` adds $1C-$8F, which are BASIC's, so
+  don't return to BASIC.
+- `propfont.cfg` ends the program at $8C00, for colors there and the bitmap at $A000. For
+  another place, link with `-Wl -D,__HIMEM__=0xD000` or the like.
+- A bitmap at $E000 is under the KERNAL's ROM: turn that off, and interrupts, before you
+  draw. Only PF_COPY and PF_INVERT away from the edges don't read the screen.
+- The colors are left alone. Multicolor mode is not supported.
+
+Cycles a character, and characters a second at 1.0227 MHz (NTSC):
+
+| Mode | Rows | Cycles | Chars/sec |
+|---|---|---|---|
+| PF_COPY | 8 | 368 | 2,780 |
+| PF_COPY | 9 | 395 | 2,590 |
+| PF_COPY | 11 | 448 | 2,290 |
+| PF_COPY | 16 | 580 | 1,760 |
+| PF_INVERT | 9 | 406 | 2,520 |
+| PF_OR, PF_XOR | 9 | 424 | 2,410 |
+| PF_ERASE | 9 | 435 | 2,350 |
+| PF_COPY, 12-pixel glyphs | 9 | 851 | 1,200 |
+
+These are counted in sim65 by `make test-c64`, as for the Apple II. They leave out the
+screen, which takes about 6% of the CPU's cycles, and interrupts. The font is in ASCII order.
+
+### Compared with GEOS
+
+GEOS's `PutString` and propfont, drawing the same text in the same font, in characters a
+second:
+
+| Renderer | 11-row font | GEOS's own 9-row font (BSW) |
+|---|---|---|
+| GEOS 1.0 | 217 | 245 |
+| GEOS 2.0 | 201 | 227 |
+| **propfont** | **2,330** | **2,560** |
+| propfont's speed relative to them | 11-12x | 10-11x |
+
+Each draws eight screens of lines of 50 and 51 characters, in plain text over its
+background (PF_COPY), only to the visible screen. They are timed by the CIA's timers in
+VICE, on an NTSC C64 with the screen and interrupts on. propfont's fonts are in ASCII order, as
+GEOS's are. GEOS 1.0 is the original disk,
+from its desktop. GEOS 2.0 is Maciej Witkowiak's reassembled source (2002), which has
+small optimizations over the original, so the original may differ a little.
+
+GEOS does more for each character: it checks margins and styles, and can draw to a second
+buffer.
+
+None of this has been run on a real machine.
 
 ## MSX, ZX Spectrum and Coleco Adam
 

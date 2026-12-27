@@ -8,6 +8,7 @@ Python 3 scripts that make fonts for propfont.
 | [`fixed2pf.py`](#fixed2pfpy) | Fixed-width 8-bit fonts to proportional `.pf` | – |
 | [`font2pf.py`](#font2pfpy) | TrueType and OpenType fonts to `.pf` | Pillow 10.1 or later |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
+| [`pfpet.py`](#pfpetpy) | `.pf` to PETSCII order, for the C64 | – |
 | [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
 
 The Atari uses `.pf` files as they are. [`docs/font-format.md`](../docs/font-format.md)
@@ -22,10 +23,11 @@ From the root of the repository:
     python3 tools/macfont.py --propfont -o build/fonts Geneva   # extract it all
     make fontdemo FONT=build/fonts/Geneva-9.pf                  # try one on the Atari
     python3 tools/pf7.py build/fonts/Geneva-9.pf geneva9.pf7    # for the Apple II
+    python3 tools/pfpet.py build/fonts/Geneva-9.pf geneva9.pf   # for the C64
     python3 tools/pfcol.py build/fonts/Geneva-9.pf geneva9.pfc  # for the Z80 machines
 
-The demos' make rules take a `.pf` and convert it themselves. You only need `pf7.py` and
-`pfcol.py` for your own programs.
+The demos' make rules take a `.pf` and convert it themselves. You only need `pf7.py`,
+`pfpet.py` and `pfcol.py` for your own programs.
 
 ## macfont.py
 
@@ -179,3 +181,14 @@ They have no options, and don't check that the input is a `.pf`.
 `pf7.py` stops with `too many wide glyphs` if a font doesn't fit. That can happen to
 a font that is fine as a `.pf`, because glyphs are cut into pieces of 7 pixels
 instead of 8.
+
+## pfpet.py
+
+    python3 tools/pfpet.py IN.pf OUT.pf
+
+Puts the characters of an ASCII `.pf` font at the PETSCII codes that cc65 uses in C64
+strings. The result is still a `.pf` font: 187 characters from $A4, going on from 255 to 0
+and ending at $5E, with no width for those the font doesn't have. That leaves room for 68
+extra pieces of glyphs wider than 8 pixels.
+
+Only convert once: a converted font looks like any other `.pf`.

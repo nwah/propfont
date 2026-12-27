@@ -1,14 +1,16 @@
-# propfont: proportional text for the Atari 8-bit, Apple II, MSX, ZX Spectrum, Coleco Adam and CoCo.
-# make builds everything that the installed compilers can: cc65 for atari and apple2,
+# propfont: proportional text for the Atari 8-bit, Apple II, C64, MSX, ZX Spectrum, Coleco Adam and CoCo.
+# make builds everything that the installed compilers can: cc65 for atari, apple2 and c64,
 # z88dk for msx, zx and adam, cmoc and lwtools for coco. make TARGET=zx (or another) builds
 # only that library, as build/propfont-$(TARGET).lib (libpropfont-coco.a for coco). Its header is propfont.h in src/cc65,
 # src/z88dk or src/cmoc.
 BUILD   = build
-TARGETS = atari apple2
+TARGETS = atari apple2 c64
 ZTARGETS = msx zx adam
 LIB     = $(BUILD)/propfont-atari.lib
 A2      = $(BUILD)/apple2
 A2LIB   = $(BUILD)/propfont-apple2.lib
+C64     = $(BUILD)/c64
+C64LIB  = $(BUILD)/propfont-c64.lib
 CORE    = src/cc65
 ZCORE   = src/z88dk
 COCO    = $(BUILD)/coco
@@ -26,7 +28,7 @@ $(error TARGET must be one of: $(TARGETS) $(ZTARGETS) coco)
 endif
 all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
 else
-all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(A2LIB)
+all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(A2LIB) $(C64LIB)
 ifneq ($(shell command -v z88dk-z80asm),)
 all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib)
 endif
@@ -37,10 +39,10 @@ endif
 
 # A library is the shared core and the target's own pf_*.s
 define library
-$(BUILD)/$(1)/%.o: $(CORE)/%.s $(CORE)/propfont.inc src/$(1)/screen.inc
+$(BUILD)/$(1)/%.o: $(CORE)/%.s $(wildcard $(CORE)/*.inc) src/$(1)/screen.inc
 	@mkdir -p $$(@D)
 	ca65 -t $(1) -I $(CORE) -o $$@ $$<
-$(BUILD)/$(1)/%.o: src/$(1)/%.s $(CORE)/propfont.inc
+$(BUILD)/$(1)/%.o: src/$(1)/%.s $(wildcard $(CORE)/*.inc)
 	@mkdir -p $$(@D)
 	ca65 -t $(1) -I $(CORE) -o $$@ $$<
 $(BUILD)/propfont-$(1).lib: $(patsubst %.s,$(BUILD)/$(1)/%.o,$(notdir $(wildcard src/$(1)/pf_*.s $(CORE)/*.s)))
@@ -170,6 +172,19 @@ apple2demo: $(A2LIB)
 	  -Ln $(A2)/demo.lbl -o $(BUILD)/fontdemo-apple2.a2s $(A2DEMO) $(A2LIB)
 	@rm -f $(addsuffix .o,$(basename $(A2DEMO)))
 
+$(BUILD)/hello-c64.prg: demos/c64/hello.c src/c64/propfont.cfg $(CORE)/propfont.h $(C64LIB)
+	cl65 -t c64 -C src/c64/propfont.cfg -O -I $(CORE) -o $@ --obj-path $(C64) $< $(C64LIB)
+	@rm -f $(<:.c=.o)
+
+# The C64 demo: make c64demo FONT=file.pf (8-12 rows, ASCII)
+C64DEMO = demos/c64/demo.c demos/c64/demo_font.s
+c64demo: $(C64LIB)
+	@test -f "$(FONT)" || { echo "usage: make c64demo FONT=file.pf"; exit 1; }
+	python3 tools/pfpet.py "$(FONT)" $(C64)/font.pf
+	cl65 -t c64 -C src/c64/propfont.cfg -O -I $(CORE) --bin-include-dir $(C64) --obj-path $(C64) \
+	  -o $(BUILD)/fontdemo-c64.prg $(C64DEMO) $(C64LIB)
+	@rm -f $(addsuffix .o,$(basename $(C64DEMO)))
+
 # The CoCo demo, a binary for LOADM: make cocodemo FONT=file.pf (8-12 rows, ASCII)
 cocodemo: $(COCOLIB)
 	@test -f "$(FONT)" || { echo "usage: make cocodemo FONT=file.pf"; exit 1; }
@@ -192,6 +207,9 @@ test:
 test-apple2:
 	python3 tests/run_apple2.py
 
+test-c64:
+	python3 tests/run_c64.py
+
 test-msx:
 	python3 tests/run_msx.py
 
@@ -207,5 +225,5 @@ test-coco:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version fontdemo sizesdemo intldemo msxdemo msxintldemo zxdemo adamdemo apple2demo cocodemo test test-apple2 test-msx test-adam test-zx \
+.PHONY: all version fontdemo sizesdemo intldemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-apple2 test-c64 test-msx test-adam test-zx \
         test-coco clean

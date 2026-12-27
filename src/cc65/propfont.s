@@ -9,6 +9,8 @@
 ; What depends on the machine's screen is in its screen.inc:
 ;   PIXELS, ALL, SCRATCH, TABLE_PAGES, startmask, endmask
 ;   setup, column, line, SET_SHIFT, NEXT_LINE
+;   FIRST_COLUMN (A = the first column drawn; keeps Y), and COLUMN_OFFSET, which turns
+;   Y = col into its offset from dst just before it is drawn
 
 .include "propfont.inc"
 
@@ -38,6 +40,8 @@ tmp:    .res 2
         .include "../atari/screen.inc"
 .elseif .defined(__APPLE2__)
         .include "../apple2/screen.inc"
+.elseif .defined(__C64__)
+        .include "../c64/screen.inc"
 .endif
 
 .bss
@@ -364,6 +368,7 @@ dr_clip:
 dr_edge:
         jsr column
         sta lcol
+        FIRST_COLUMN
         lda startmask,y
         sta lmask
         lda rclip
@@ -423,6 +428,7 @@ full:   ldy col
         bcc edge
         cpy rcol
         bcs edge
+        COLUMN_OFFSET
 toflush:
         jsr $FFFF
 flushed:
@@ -446,36 +452,6 @@ finish: ldx shift               ; what is left in cur[]
         ldy col
         jmp masked
 @done:  rts
-
-; Draw column Y through the edge masks: draw it all, put back the rest.
-masked: lda emask
-        cpy lcol
-        bcc m_none
-        bne :+
-        and lmask
-:       cpy rcol
-        beq m_right
-        bcs m_none
-        bcc m_mask
-m_right:
-        and rmask
-m_mask: eor #ALL
-        beq m_plain
-.if ALL <> $FF                  ; no pixels: leave the spare bit alone too
-        cmp #ALL
-        beq m_none
-.endif
-        sta keep
-tosave = *
-        jsr $FFFF
-toedge = *
-        jsr $FFFF
-torest = *
-        jmp $FFFF
-m_plain:
-toplain = *
-        jmp $FFFF
-m_none: rts
 
 ; ---- a whole byte of pixels with more to its right: A = 128 + shift + extra piece.
 ; The shift stays the same, so go straight on to the next piece.
@@ -501,6 +477,7 @@ wide_full:
         bcc wf_edge
         cpy rcol
         bcs wf_edge
+        COLUMN_OFFSET
 towide = *
         jsr $FFFF
 wf_done:  inc col
@@ -515,6 +492,38 @@ wf_more:  ldx piece
 wf_edge:  jsr masked
         jmp wf_done
 wf_end:   rts
+
+; Draw column Y through the edge masks: draw it all, put back the rest.
+masked: lda emask
+        cpy lcol
+        bcc m_none
+        bne :+
+        and lmask
+:       cpy rcol
+        beq m_right
+        bcs m_none
+        bcc m_mask
+m_right:
+        and rmask
+m_mask: eor #ALL
+        beq m_plain
+.if ALL <> $FF                  ; no pixels: leave the spare bit alone too
+        cmp #ALL
+        beq m_none
+.endif
+        sta keep
+        COLUMN_OFFSET
+tosave = *
+        jsr $FFFF
+toedge = *
+        jsr $FFFF
+torest = *
+        jmp $FFFF
+m_plain:
+        COLUMN_OFFSET
+toplain = *
+        jmp $FFFF
+m_none: rts
 
 ; Screen address of each row; rows outside the rectangle go to scratch.
 lines:  lda pf_y
