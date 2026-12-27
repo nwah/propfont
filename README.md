@@ -48,8 +48,9 @@ reference](#api-reference) explains each function.
 
 Fonts are `.pf` files. The Atari uses them as they are, the others in an order of
 their own, converted by a tool; the demos' make rules do that for you.
-`docs/font-format.md` describes the formats, and how fonts are made, stored and
-loaded.
+[`docs/font-format.md`](docs/font-format.md) describes the formats, and how fonts are
+made, stored and loaded. [`tools/README.md`](tools/README.md) explains the font tools,
+including one that converts classic Mac bitmap fonts.
 
 ## API reference
 
