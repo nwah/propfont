@@ -55,10 +55,17 @@ The font has to be in your machine's own format: see the next section.
 
 No fonts are included. Get one as a `.pf` file, then convert it if your machine needs it:
 
-1. **Get a `.pf` font.** `macfont.py` extracts them from classic Mac bitmap font files
-   (it needs Pillow: `python3 -m pip install Pillow`):
+1. **Get a `.pf` font**, in one of two ways:
 
-       python3 tools/macfont.py --propfont -o build/fonts Geneva   # writes build/fonts/Geneva-9.pf etc.
+   - `macfont.py` extracts them from classic Mac bitmap font files (it needs Pillow:
+     `python3 -m pip install Pillow`):
+
+         python3 tools/macfont.py --propfont -o build/fonts Geneva   # writes build/fonts/Geneva-9.pf etc.
+
+   - `fixed2pf.py` makes them from fixed-width 8-bit fonts (ZX Spectrum, Atari, C64, CoCo, MSX,
+     BBC Micro, Amstrad CPC or PC), by trimming the blank columns around each character:
+
+         python3 tools/fixed2pf.py -o build/fonts District.ch8       # writes build/fonts/District.pf
 
 2. **Convert it for your machine:**
 

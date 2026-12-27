@@ -5,6 +5,7 @@ Python 3 scripts that make fonts for propfont.
 | Tool | Does | Needs |
 |---|---|---|
 | [`macfont.py`](#macfontpy) | Classic Mac bitmap fonts to `.pf` | Pillow 10.1 or later |
+| [`fixed2pf.py`](#fixed2pfpy) | Fixed-width 8-bit fonts to proportional `.pf` | – |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
 | [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
 
@@ -84,6 +85,46 @@ status is 1 if anything failed, but the fonts that worked are still written.
 | `some symbols are left out` | With `--msx`: the wide glyphs didn't leave room for the whole set. The letters are all there; codes above ß ($E1), or in a Russian font $80-$BF, aren't |
 
 After the first three of these, the font's other files are still written, only not the `.pf`.
+
+## fixed2pf.py
+
+    python3 tools/fixed2pf.py [options] FILE...
+
+Makes proportional fonts from fixed-width ones, 8 pixels wide: it trims the blank columns
+on both sides of each character, and adds the same gap to the right of all of them.
+
+| Option | Meaning |
+|---|---|
+| `-o DIR` | Output directory, created if needed (default: the current one) |
+| `--gap N` | N blank columns (0-4) right of each character except the underscore. Default 1 |
+| `--space N` | Width of the space, 1-16 pixels. Default 4 |
+
+It recognizes these files by their contents, and puts the characters in ASCII order:
+
+| File | Contents |
+|---|---|
+| ZX Spectrum, usually `.ch8` | 768 bytes: characters 32-127 |
+| Atari, usually `.fnt` | 1024 bytes |
+| C64, usually `.64c` | 2050 bytes: a load address and 256 characters |
+| C64 character ROM, usually `.bin` | 4096 bytes: two sets. The one with lowercase is used |
+| MSX and others | 2048 bytes: 256 characters in ASCII order |
+| CoCoVGA, `.CHR` | 3082 bytes: 256 characters of 12 rows, for `LOADM` |
+| BBC Micro, usually `.bbc` | `VDU 23` codes, 10 bytes a character |
+| Amstrad CPC, `.bas` | BASIC as text, with `SYMBOL` lines |
+| PC, `.psf` | Linux console font, version 1 or 2, uncompressed, up to 16 rows |
+
+`District Bold.ch8` becomes `District_Bold.pf`, with characters 32-127. Existing files are
+overwritten. In fonts of more than 8 rows, rows that are blank in every character are
+removed from the top and bottom. The exit status is 1 if anything failed, but the fonts
+that worked are still written.
+
+- If a font comes in several formats, take the `.ch8`, `.psf` or `.bas`. The Atari has
+  graphics in place of `` ` ``, `{`, `}` and `~`, and they stay in the font. The C64 has no
+  `` \ ^ _ ` { | } ~ ``, so they are missing. The Spectrum has £ and © at 96 and 127.
+- A C64 font with capitals only is recognized by the word `upper` in its name, as in
+  `District.upper.64c`. Without it, its graphics become the capitals.
+- A character that uses all 8 columns gets 9 wide with its gap, so it takes an extra
+  piece. `pf_from_charset`, which does the same at run time, gives it no gap instead.
 
 ## pf7.py and pfcol.py
 
