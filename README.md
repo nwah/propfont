@@ -222,8 +222,15 @@ the same names; how to call them is [below](#from-assembly).
 - [Measuring](#measuring)
   - [`pf_text_width`](#pf_text_width): get the width of a string
   - [`pf_line`](#pf_line): get the address of a screen line (Atari, Apple II, C64 and CoCo)
-- [Text styles](#text-styles): bold, italic, underline, strikethrough and outline (optional)
-- [Text wrapping](#text-wrapping): lines and boxes of text (optional)
+- [Text styles](#text-styles) (optional)
+  - [`pf_set_style`](#pf_set_style): choose bold, italic, underline, strikethrough or outline
+  - [`pf_draw_styled`](#pf_draw_styled): draw a string in the style
+  - [`pf_styled_width`](#pf_styled_width): get the width of a string in the style
+- [Text wrapping](#text-wrapping) (optional)
+  - [`pf_wrap`](#pf_wrap): get the next line of a text
+  - [`pf_wrap_styled`](#pf_wrap_styled): the same, for text in the style
+  - [`pf_draw_box`](#pf_draw_box): wrap a text and draw the lines that fit in a box
+  - [`pf_draw_box_styled`](#pf_draw_box_styled): the same, in the style
 
 ### Setup
 
@@ -397,6 +404,10 @@ how. It has its own header, `pf_style.h` (`pf_style.inc` for assembly), next to 
 in the same library, but the linker only takes it into programs that call it: others stay the same
 size.
 
+<a id="pf_set_style"></a>
+<a id="pf_draw_styled"></a>
+<a id="pf_styled_width"></a>
+
 ```c
 void pf_set_style(unsigned char style);
 void pf_draw_styled(int x, int y, const char *text);
@@ -439,6 +450,9 @@ The optional module of [Wrapping text](#wrapping-text), with its own header, `pf
 (`pf_wrap.inc` for assembly). Programs that don't call it stay the same size, and only the
 `_styled` functions bring in the style module.
 
+<a id="pf_wrap"></a>
+<a id="pf_wrap_styled"></a>
+
 ```c
 const char *pf_wrap(char *line, unsigned char size, const char *text, unsigned width);
 const char *pf_wrap_styled(char *line, unsigned char size, const char *text, unsigned width);
@@ -450,6 +464,9 @@ bytes (2-255). Returns where the rest starts, or 0 when there was nothing left.
 - Lines break at spaces, which are dropped there, and at `'\n'`. Two of those make an empty line.
 - A word that doesn't fit on a line of its own is split. A line always takes at least one character.
 - Spaces at the start of the text or after a `'\n'` stay, as an indent.
+
+<a id="pf_draw_box"></a>
+<a id="pf_draw_box_styled"></a>
 
 ```c
 const char *pf_draw_box(int x, int y, unsigned width, unsigned char height,
