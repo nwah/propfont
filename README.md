@@ -39,10 +39,11 @@ compares random drawings with a model.
 ## Use
 
 From C, on any of the machines:
-
-    pf_init(screen);
-    pf_set_font(font);
-    pf_draw(x, y, "Hello");
+```c
+pf_init(screen);
+pf_set_font(font);
+pf_draw(x, y, "Hello");
+```
 
 The header is `propfont.h`, in `src/cc65`, `src/z88dk` or `src/cmoc`. It adapts to the
 compiler's target, and `PF_SCREEN_WIDTH` and `PF_SCREEN_HEIGHT` give the size of the
@@ -359,16 +360,19 @@ The XL and XE have a second character set, with accented letters in place of the
 graphics characters. To draw text in that encoding, use a font that has them. This makes
 one from the ROM's set:
 
-    static unsigned char font[PF_INTL_CHARSET_SIZE];
+```c
+static unsigned char font[PF_INTL_CHARSET_SIZE];
 
-    pf_init((void *)PEEKW(88));                     /* after GRAPHICS 8 */
-    pf_from_intl_charset(font, (void *)0xCC00);
-    pf_set_font(font);
-    pf_draw(16, 20, "Espa\x16ol");                  /* Español */
+pf_init((void *)PEEKW(88));                     /* after GRAPHICS 8 */
+pf_from_intl_charset(font, (void *)0xCC00);
+pf_set_font(font);
+pf_draw(16, 20, "Espa\x16ol");                  /* Español */
+```
 
 The 400 and 800 don't have that set in ROM, but any 1K character set in the same order
 works. To use a Mac font instead, convert it with `--international`, put it in memory
 and pass it to `pf_set_font`:
+
 
     python3 tools/macfont.py --propfont --international -o build/intl Geneva
 
@@ -500,13 +504,15 @@ The MSX's international character set has the accented letters of most Western E
 languages, and propfont can draw them all: ä, ç, é, ñ, õ, ß, ¿ and so on. The only thing
 you need is a font that has them. This makes one from the ROM's characters:
 
-    static unsigned char font[PF_FULL_CHARSET_SIZE];
+```c
+static unsigned char font[PF_FULL_CHARSET_SIZE];
 
-    msx_set_mode(mode_2);
-    pf_from_full_charset(font, *(unsigned char **)4);
-    pf_init(PF_SCREEN);
-    pf_set_font(font);
-    pf_draw(8, 8, "Espa\xA4ol, fran\x87" "ais, portugu\x88s");   /* Español, français, português */
+msx_set_mode(mode_2);
+pf_from_full_charset(font, *(unsigned char **)4);
+pf_init(PF_SCREEN);
+pf_set_font(font);
+pf_draw(8, 8, "Espa\xA4ol, fran\x87" "ais, portugu\x88s");   /* Español, français, português */
+```
 
 (`pf_from_charset` and plain `macfont.py --propfont` make ASCII fonts, which skip accented
 letters.) To use a Mac font, convert it with `--msx`, then with `pfcol.py`:
@@ -618,15 +624,17 @@ as on the ColecoVision. It has not been run on a real machine.
 
 It draws in PMODE 4:
 
-    #define SCREEN ((unsigned char *)0x0E00)
+```c
+#define SCREEN ((unsigned char *)0x0E00)
 
-    initCoCoSupport();
-    pmode(4, SCREEN);
-    pcls(0);
-    screen(1, 1);
-    pf_init(SCREEN);
-    pf_set_font(font);
-    pf_draw(8, 8, "Hello");
+initCoCoSupport();
+pmode(4, SCREEN);
+pcls(0);
+screen(1, 1);
+pf_init(SCREEN);
+pf_set_font(font);
+pf_draw(8, 8, "Hello");
+```
 
 - Fonts are converted by `tools/pfcol.py`. `demos/coco/demo_font.asm` shows how to link one in.
 - There is no `pf_from_charset`: the CoCo 1 and 2 have no characters in ROM that a program
