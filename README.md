@@ -58,22 +58,12 @@ The font has to be in your machine's own format: see the next section.
 
 No fonts are included. Get one as a `.pf` file, then convert it if your machine needs it:
 
-1. **Get a `.pf` font**, in one of three ways:
-
-   - `macfont.py` extracts them from classic Mac bitmap font files (it needs Pillow:
-     `python3 -m pip install Pillow`):
-
-         python3 tools/macfont.py --propfont -o build/fonts Geneva   # writes build/fonts/Geneva-9.pf etc.
-
-   - `fixed2pf.py` makes them from fixed-width 8-bit fonts (ZX Spectrum, Atari, C64, CoCo, MSX,
-     BBC Micro, Amstrad CPC or PC), by trimming the blank columns around each character:
-
-         python3 tools/fixed2pf.py -o build/fonts District.ch8       # writes build/fonts/District.pf
-
-   - `font2pf.py` renders them from TrueType and OpenType fonts, at the size you give in
-     pixels (it needs Pillow too):
-
-         python3 tools/font2pf.py -o build/fonts 12 Verdana.ttf      # writes build/fonts/Verdana-12.pf
+1. **Get a `.pf` font**, in one of a few ways:
+   - Use the [web-based conversion tool](https://noahburney.xyz/propfont/)
+   - `tools/macfont.py` extracts them from classic Mac bitmap font files. [See details](tools/README.md)
+   - `tools/fixed2pf.py` makes them from fixed-width 8-bit fonts (ZX Spectrum, Atari, C64, CoCo, MSX,
+     BBC Micro, Amstrad CPC or PC), by trimming the blank columns around each character. [See details](tools/README.md)
+   - `tools/font2pf.py` renders them from TrueType and OpenType fonts, at the size you give in. [See details](tools/README.md)
 
 2. **Convert it for your machine:**
 
