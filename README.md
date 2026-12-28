@@ -942,3 +942,7 @@ Measured in XRoar, on a CoCo 2 with the screen on, which takes no cycles from th
 | PF_COPY, 12-pixel glyphs | 9 | 840 | 1,070 |
 
 It has not been run on a real machine.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
