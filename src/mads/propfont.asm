@@ -1,0 +1,813 @@
+; propfont: fast proportional text for GRAPHICS 8 (ANTIC F) on the Atari 8-bit
+; (Mad-Assembler version)
+;
+;       icl 'propfont.asm'      ; at any address, but in RAM: it modifies itself
+;       icl 'pf_charset.asm'    ; optional: fonts from 8x8 character sets
+;       icl 'pf_style.asm'      ; optional: bold, italic, underline, strikethrough, outline
+;       icl 'pf_wrap.asm'       ; optional: word wrap
+;       icl 'pf_box.asm'        ; optional: wrapped text in a box; needs pf_wrap.asm
+;
+; Include it once, before the others. Define these before it to change them:
+;       PF_ZP                   ; 86 bytes of zero page, $80 if not defined
+;       PF_BSS                  ; where the variables and tables go: 4180 bytes, or 4753 with all
+;                               ; the optional files, best at a page boundary. If not defined, they
+;                               ; are right after each file's code
+;
+; Every routine destroys A, X and Y. Set the zero-page parameters, then JSR. Not reentrant.
+;
+;       pf_init                 ; pf_ptr = screen. Builds tables.
+;       pf_set_screen           ; pf_ptr = screen; keeps the tables
+;       pf_set_stride           ; A = bytes per line (max 48); pf_init sets 40
+;       pf_line                 ; A = line, from 0 -> A/X = its address
+;       pf_set_font             ; pf_ptr = font
+;       pf_set_mode             ; A = PF_*
+;       pf_set_clip             ; uses pf_clip_l/r (words, right exclusive), pf_clip_t/b (bytes)
+;       pf_draw                 ; pf_x, pf_y (signed words) = top left, pf_str = text, 0-ended
+;       pf_text_width           ; pf_str = text -> A/X = width in pixels
+;
+; Text is in ATASCII: write strings in single quotes, or with .by or dta c. In MADS,
+; .byte "text" makes screen codes.
+;
+; Fonts are .pf files, see docs/font-format.md. Everything that isn't listed here is in
+; .local blocks (pf, pf_st, pf_ch, pf_wr, pf_bx), out of the way of your labels.
+
+PF_VERSION_MAJOR = 0
+PF_VERSION_MINOR = 2
+PF_VERSION_PATCH = 2
+
+PF_SCREEN_WIDTH  = 320
+PF_SCREEN_HEIGHT = 192
+PF_MAX_HEIGHT    = 16
+
+PF_OR     = 0                   ; set text pixels, keep the background
+PF_COPY   = 1                   ; text and its background box (fastest)
+PF_INVERT = 2                   ; as PF_COPY, inverted
+PF_XOR    = 3                   ; flip text pixels
+PF_ERASE  = 4                   ; clear text pixels, keep the background
+
+        .ifndef PF_ZP
+PF_ZP = $80
+        .endif
+
+pf_ptr = PF_ZP
+pf_str = PF_ZP+2
+pf_x   = PF_ZP+4
+pf_y   = PF_ZP+6
+
+; How it works:
+; Text is drawn a string at a time. cur[] holds the unfinished screen byte of
+; each row; a byte goes to the screen once, when it is full. Shifts are table
+; lookups: (now),y is the part of glyph byte Y that goes into this screen byte,
+; (later),y what is left for the next one.
+; Rows are unrolled from 15 down to 0 and entered at the font's height.
+; This is ../cc65/propfont.s for one machine: keep the two alike.
+
+        .local pf
+
+ROWS    = PF_MAX_HEIGHT
+
+dst     = PF_ZP+8               ; 2*ROWS: screen line of each row
+cur     = dst+2*ROWS            ; ROWS
+out     = cur+ROWS              ; ROWS
+now     = out+ROWS              ; tables for the current shift: this screen byte's part
+later   = now+2                 ; and the next one's
+shift   = later+2
+nshift  = shift+1
+col     = nshift+1
+lcol    = col+1                 ; first and last column drawn, and their masks
+rcol    = lcol+1
+sidx    = rcol+1
+keep    = sidx+1
+piece   = keep+1                ; next piece of a wide glyph
+tmp     = piece+1               ; a word
+        ert tmp+2>$100          ; PF_ZP is too high
+
+; ---------------------------------------------------------------- setup
+
+        .def :pf_init = *
+        jsr pf_set_screen
+        jsr build_tables
+        lda #40
+        sta stride
+
+        lda #ROWS
+        sta height
+        lda #0
+        sta count
+        sta pf_clip_l
+        sta pf_clip_l+1
+        sta pf_clip_t
+        lda #<PF_SCREEN_WIDTH
+        sta pf_clip_r
+        lda #>PF_SCREEN_WIDTH
+        sta pf_clip_r+1
+        lda #PF_SCREEN_HEIGHT
+        sta pf_clip_b
+        jsr pf_set_clip
+        lda #PF_COPY
+        jmp pf_set_mode
+
+        .def :pf_set_screen = *
+        lda pf_ptr
+        sta screen
+        lda pf_ptr+1
+        sta screen+1
+        rts
+
+        .def :pf_set_clip = *
+        lda pf_clip_l           ; an empty rectangle draws nothing
+        cmp pf_clip_r
+        lda pf_clip_l+1
+        sbc pf_clip_r+1
+        bcc sc_ok
+        lda #0
+        sta pf_clip_t
+        sta pf_clip_b
+        sta rclip
+        sta rmask
+        rts
+sc_ok   lda pf_clip_r
+        sec
+        sbc #1
+        pha
+        lda pf_clip_r+1
+        sbc #0
+        tax
+        pla
+        jsr column
+        sta rclip
+        lda endmask+1,y
+        sta rmask
+        rts
+
+        .def :pf_set_font = *
+        ldy #0
+        lda (pf_ptr),y
+        sta height
+        iny
+        lda (pf_ptr),y
+        sta first
+        iny
+        lda (pf_ptr),y
+        sta count
+        sta pieces
+        ldx #4                  ; header size
+        lda height
+        bpl sf_narrow
+        and #$7F                ; wide variant: a fifth byte, the extra pieces
+        sta height
+        ldy #4
+        lda (pf_ptr),y
+        clc
+        adc count
+        sta pieces
+        inx
+sf_narrow                       ; pf_ptr + X = the widths. pf_style.asm comes in here
+        txa
+        clc
+        adc pf_ptr
+        sta width+1
+        sta skipw
+        sta measw
+        sta chainw
+        tax
+        lda pf_ptr+1
+        adc #0
+        sta width+2
+        sta skipw+1
+        sta measw+1
+        sta chainw+1
+        tay
+        txa                     ; rows follow the widths
+        clc
+        adc pieces
+        sta tmp
+        tya
+        adc #0
+        sta tmp+1
+
+        ldx #0                  ; put each row's address into the glyph code
+sf_row  lda inlo,x
+        sta pf_ptr
+        lda inhi,x
+        sta pf_ptr+1
+        jsr sf_patch
+        lda crlo,x
+        sta pf_ptr
+        lda crhi,x
+        sta pf_ptr+1
+        jsr sf_patch
+        lda tmp
+        clc
+        adc pieces
+        sta tmp
+        bcc @+
+        inc tmp+1
+@       inx
+        cpx height
+        bcc sf_row
+        lda mode
+        jmp pf_set_mode
+sf_patch
+        ldy #1
+        lda tmp
+        sta (pf_ptr),y
+        iny
+        lda tmp+1
+        sta (pf_ptr),y
+        rts
+
+; Point the jumps at the font's first row (and at the mode's code).
+        .macro ENTRY            ; jump, low bytes, high bytes
+        lda :2-1,x
+        sta :1+1
+        lda :3-1,x
+        sta :1+2
+        .endm
+
+        .def :pf_set_mode = *
+        sta mode
+        ldx height
+        ENTRY toinside, inlo, inhi
+        ENTRY tocross, crlo, crhi
+        ENTRY tosave, svlo, svhi
+        ENTRY torest, rslo, rshi
+        lda mode
+        asl @                   ; 16 rows a mode
+        asl @
+        asl @
+        asl @
+        clc
+        adc height
+        tax
+        ENTRY toflush, fllo, flhi
+        ENTRY towide, fllo, flhi
+        ENTRY toedge, fllo, flhi
+        ENTRY toplain, fllo, flhi
+        rts
+
+; ---------------------------------------------------------------- measure
+
+        .def :pf_line = *
+        jsr line
+        lda pf_ptr
+        ldx pf_ptr+1
+        rts
+
+        .def :pf_text_width = *
+        lda #0
+        sta tmp
+        sta tmp+1
+        tay
+tw_next lda (pf_str),y
+        beq tw_done
+        sec
+        sbc first
+        cmp count
+        bcs tw_skip
+        tax
+measw = *+1
+        lda $FFFF,x
+        bpl @+
+        jsr wide_width
+@       clc
+        adc tmp
+        sta tmp
+        bcc tw_skip
+        inc tmp+1
+tw_skip iny
+        bne tw_next
+        inc pf_str+1
+        bne tw_next
+tw_done lda tmp
+        ldx tmp+1
+        rts
+
+; A = width byte of a wide glyph (128 + 8 + extra piece) -> A = its whole width.
+; Keeps Y.
+wide_width
+        ldx #0
+        stx piece
+ww_next and #$7F
+        sec
+        sbc #8
+        clc
+        adc count
+        tax
+        lda piece
+        clc
+        adc #8
+        sta piece
+chainw = *+1
+        lda $FFFF,x
+        bmi ww_next
+        clc
+        adc piece
+        rts
+
+; ---------------------------------------------------------------- draw
+
+        .def :pf_draw = *
+        jsr lines
+        lda #0
+        sta sidx
+
+; Whole glyphs left of the clip rectangle
+dr_left lda pf_x
+        cmp pf_clip_l
+        lda pf_x+1
+        sbc pf_clip_l+1
+        bvc @+
+        eor #$80
+@       bpl dr_start
+        ldy sidx
+        lda (pf_str),y
+        bne @+
+        rts
+@       sec
+        sbc first
+        cmp count
+        bcs dr_drop
+        tax
+skipw = *+1
+        lda $FFFF,x
+        bpl @+
+        jsr wide_width
+@       clc
+        adc pf_x
+        sta tmp
+        lda pf_x+1
+        adc #0
+        sta tmp+1
+        lda pf_clip_l           ; reaches into the rectangle?
+        cmp tmp
+        lda pf_clip_l+1
+        sbc tmp+1
+        bvc @+
+        eor #$80
+@       bmi dr_start
+        lda tmp
+        sta pf_x
+        lda tmp+1
+        sta pf_x+1
+dr_drop inc sidx
+        bne dr_left
+        inc pf_str+1
+        bne dr_left
+
+dr_start
+        lda pf_x                ; all of it right of the rectangle?
+        cmp pf_clip_r
+        lda pf_x+1
+        sbc pf_clip_r+1
+        bvc @+
+        eor #$80
+@       bmi @+
+        rts
+@       lda pf_x                ; the left edge: the text's or the rectangle's
+        ldx pf_x+1
+        bmi dr_clip
+        cmp pf_clip_l
+        txa
+        sbc pf_clip_l+1
+        bcc dr_clip
+        lda pf_x
+        bcs dr_edge
+dr_clip lda pf_clip_l
+        ldx pf_clip_l+1
+dr_edge jsr column
+        sta lcol
+        lda startmask,y
+        sta lmask
+        lda rclip
+        sta rcol
+        lda #$FF
+        sta emask
+        lda pf_x
+        ldx pf_x+1
+        jsr column
+        sta col
+        sty nshift
+        lda #0
+        ldx #ROWS-1
+dr_clear
+        sta cur,x
+        dex
+        bpl dr_clear
+
+; ---- the loop over the string
+advance lda nshift
+        sta shift
+        clc
+        adc #>tables
+        sta now+1
+        adc #8
+        sta later+1
+next    ldy sidx
+        lda (pf_str),y
+        beq finish
+        inc sidx
+        beq wrap
+glyph   sec
+        sbc first
+        cmp count
+        bcs next
+        tax
+        lda shift
+        clc
+width   adc $FFFF,x
+        cmp #8
+        bcs @+
+        sta nshift
+toinside
+        jmp $FFFF               ; the glyph ends in this byte
+@       sbc #8
+        bmi wide
+        sta nshift
+tocross jmp $FFFF               ; the glyph fills it
+
+wrap    inc pf_str+1
+        bne glyph
+
+; ---- a full column in out[]
+full    ldy col
+        cpy lcol
+        beq edge
+        bcc edge
+        cpy rcol
+        bcs edge
+toflush jsr $FFFF
+flushed inc col
+        lda rcol
+        cmp col
+        bcs advance
+        rts
+edge    jsr masked
+        jmp flushed
+
+finish  ldx shift               ; what is left in cur[]
+        beq fi_done
+        lda endmask,x
+        sta emask
+        ldx #ROWS-1
+fi_copy lda cur,x
+        sta out,x
+        dex
+        bpl fi_copy
+        ldy col
+        jmp masked
+fi_done rts
+
+; ---- a whole byte of pixels with more to its right: A = 128 + shift + extra piece.
+; The shift stays the same, so go straight on to the next piece.
+wide    and #$7F
+        sec
+        sbc shift
+        clc
+        adc count
+        sta piece
+        lda #<wide_full         ; come back here, not to full
+        sta crossed+1
+        lda #>wide_full
+        sta crossed+2
+        jmp tocross
+wide_full
+        lda #<full
+        sta crossed+1
+        lda #>full
+        sta crossed+2
+        ldy col
+        cpy lcol
+        beq wf_edge
+        bcc wf_edge
+        cpy rcol
+        bcs wf_edge
+towide = *
+        jsr $FFFF
+wf_done inc col
+        bmi wf_more             ; still left of the screen
+        lda rcol
+        cmp col
+        bcc wf_end
+wf_more ldx piece
+        lda shift
+        clc
+        jmp width
+wf_edge jsr masked
+        jmp wf_done
+wf_end  rts
+
+; Draw column Y through the edge masks: draw it all, put back the rest.
+masked  lda emask
+        cpy lcol
+        bcc m_none
+        bne @+
+        and lmask
+@       cpy rcol
+        beq m_right
+        bcs m_none
+        bcc m_mask
+m_right and rmask
+m_mask  eor #$FF
+        beq m_plain
+        sta keep
+tosave = *
+        jsr $FFFF
+toedge = *
+        jsr $FFFF
+torest = *
+        jmp $FFFF
+m_plain
+toplain = *
+        jmp $FFFF
+m_none  rts
+
+; Screen address of each row; rows outside the rectangle go to scratch.
+lines   lda pf_y
+        sta yy
+        ldx pf_y+1
+        stx yy+1
+        bpl @+
+        lda #0                  ; above the screen: rows start at line 0
+@       jsr line
+        ldx #0
+ln_row  txa                     ; X = 2 * row
+        lsr @
+        cmp height
+        bcs ln_end
+        lda yy+1
+        bne ln_hide
+        lda yy
+        cmp pf_clip_t
+        bcc ln_hide
+        cmp pf_clip_b
+        bcs ln_hide
+        lda pf_ptr
+        sta dst,x
+        lda pf_ptr+1
+        bne ln_set
+ln_hide lda #<scratch
+        sta dst,x
+        lda #>scratch
+ln_set  sta dst+1,x
+        lda yy+1                ; yy + 1, and pf_ptr = its address
+        bne @+                  ; not on the screen yet
+        lda pf_ptr
+        clc
+        adc stride
+        sta pf_ptr
+        bcc @+
+        inc pf_ptr+1
+@       inc yy
+        bne @+
+        inc yy+1
+@       inx
+        inx
+        bne ln_row
+ln_end  rts
+
+; ---------------------------------------------------------------- screen
+
+        .def :pf_set_stride = *
+        sta stride
+        rts
+
+; A = line -> pf_ptr = its address on the screen. Destroys tmp.
+line    sta tmp
+        lda #0                  ; A:pf_ptr = line * stride
+        sta pf_ptr
+        ldx #8
+line_mul
+        asl pf_ptr
+        rol @
+        asl tmp
+        bcc @+
+        pha
+        lda pf_ptr
+        clc
+        adc stride
+        sta pf_ptr
+        pla
+        adc #0
+@       dex
+        bne line_mul
+        tay
+        lda pf_ptr
+        clc
+        adc screen
+        sta pf_ptr
+        tya
+        adc screen+1
+        sta pf_ptr+1
+        rts
+
+; Page n of the tables is byte >> n, page n+8 is byte << (8-n), what is left for
+; the next screen byte.
+build_tables
+        lda #0
+        sta now                 ; the pages are aligned: low bytes stay 0
+        sta later
+        sta tmp
+        sta pf_ptr
+        lda #>tables
+        sta now+1
+        lda #>tables+8
+        sta later+1
+        ldy #0
+bt_id   tya                     ; shift 0: the byte itself, and nothing
+        sta (now),y
+        lda #0
+        sta (later),y
+        iny
+        bne bt_id
+        ldx #7
+bt_page lda now+1               ; each next page is one more shift
+        sta tmp+1
+        inc now+1
+        lda later+1
+        sta pf_ptr+1
+        inc later+1
+bt_byte lda (tmp),y
+        lsr @
+        sta (now),y
+        lda (pf_ptr),y
+        ror @
+        sta (later),y
+        iny
+        bne bt_byte
+        dex
+        bne bt_page
+        rts
+
+; A/X = x -> A = x / 8 rounded down, Y = the rest. Destroys tmp.
+column  pha
+        and #7
+        tay
+        pla
+        lsr @
+        lsr @
+        lsr @
+        sta tmp
+        txa
+        asl @
+        asl @
+        asl @
+        asl @
+        asl @
+        ora tmp
+        rts
+
+; ---------------------------------------------------------------- unrolled rows
+
+; :1 counts from 0, for row 15, up to 15, for row 0. (A repeated macro must get a plain #:
+; an expression with it is the same number every time.)
+
+        .macro ROW_INSIDE       ; add the glyph's row to the unfinished byte
+        ldy $FFFF,x             ; the font's row, set by pf_set_font
+        lda (now),y
+        ora cur+ROWS-1-:1
+        sta cur+ROWS-1-:1
+        .endm
+        .macro ROW_CROSS        ; complete the byte, start the next one
+        ldy $FFFF,x
+        lda (now),y
+        ora cur+ROWS-1-:1
+        sta out+ROWS-1-:1
+        lda (later),y
+        sta cur+ROWS-1-:1
+        .endm
+        .macro ROW_SAVE
+        lda (dst+2*(ROWS-1-:1)),y
+        sta saved+ROWS-1-:1
+        .endm
+        .macro ROW_RESTORE      ; bits in keep go back to what they were
+        lda saved+ROWS-1-:1
+        eor (dst+2*(ROWS-1-:1)),y
+        and keep
+        eor (dst+2*(ROWS-1-:1)),y
+        sta (dst+2*(ROWS-1-:1)),y
+        .endm
+        .macro ROW_OR
+        lda out+ROWS-1-:1
+        ora (dst+2*(ROWS-1-:1)),y
+        sta (dst+2*(ROWS-1-:1)),y
+        .endm
+        .macro ROW_COPY
+        lda out+ROWS-1-:1
+        sta (dst+2*(ROWS-1-:1)),y
+        .endm
+        .macro ROW_INVERT
+        lda out+ROWS-1-:1
+        eor #$FF
+        sta (dst+2*(ROWS-1-:1)),y
+        .endm
+        .macro ROW_XOR
+        lda out+ROWS-1-:1
+        eor (dst+2*(ROWS-1-:1)),y
+        sta (dst+2*(ROWS-1-:1)),y
+        .endm
+        .macro ROW_ERASE
+        lda out+ROWS-1-:1
+        eor #$FF
+        and (dst+2*(ROWS-1-:1)),y
+        sta (dst+2*(ROWS-1-:1)),y
+        .endm
+
+S_INSIDE  = 9                   ; bytes a row
+S_CROSS   = 13
+S_SAVE    = 5
+S_RESTORE = 11
+S_OR      = 6
+S_COPY    = 4
+S_INVERT  = 6
+S_XOR     = 6
+S_ERASE   = 8
+
+inside  :ROWS ROW_INSIDE #
+        ert *-inside<>ROWS*S_INSIDE
+        jmp advance
+cross   :ROWS ROW_CROSS #
+        ert *-cross<>ROWS*S_CROSS
+crossed jmp full                ; or wide_full
+save    :ROWS ROW_SAVE #
+        ert *-save<>ROWS*S_SAVE
+        rts
+rest    :ROWS ROW_RESTORE #
+        ert *-rest<>ROWS*S_RESTORE
+        rts
+f_or    :ROWS ROW_OR #
+        ert *-f_or<>ROWS*S_OR
+        rts
+f_copy  :ROWS ROW_COPY #
+        ert *-f_copy<>ROWS*S_COPY
+        rts
+f_inv   :ROWS ROW_INVERT #
+        ert *-f_inv<>ROWS*S_INVERT
+        rts
+f_xor   :ROWS ROW_XOR #
+        ert *-f_xor<>ROWS*S_XOR
+        rts
+f_era   :ROWS ROW_ERASE #
+        ert *-f_era<>ROWS*S_ERASE
+        rts
+
+startmask
+        .byte $FF,$7F,$3F,$1F,$0F,$07,$03,$01
+endmask .byte $00,$80,$C0,$E0,$F0,$F8,$FC,$FE,$FF
+
+; Addresses of rows 0-15 in the unrolled code
+inlo    :ROWS .byte <[inside+[ROWS-1-#]*S_INSIDE]
+inhi    :ROWS .byte >[inside+[ROWS-1-#]*S_INSIDE]
+crlo    :ROWS .byte <[cross+[ROWS-1-#]*S_CROSS]
+crhi    :ROWS .byte >[cross+[ROWS-1-#]*S_CROSS]
+svlo    :ROWS .byte <[save+[ROWS-1-#]*S_SAVE]
+svhi    :ROWS .byte >[save+[ROWS-1-#]*S_SAVE]
+rslo    :ROWS .byte <[rest+[ROWS-1-#]*S_RESTORE]
+rshi    :ROWS .byte >[rest+[ROWS-1-#]*S_RESTORE]
+fllo    :ROWS .byte <[f_or+[ROWS-1-#]*S_OR] ; in PF_* order
+        :ROWS .byte <[f_copy+[ROWS-1-#]*S_COPY]
+        :ROWS .byte <[f_inv+[ROWS-1-#]*S_INVERT]
+        :ROWS .byte <[f_xor+[ROWS-1-#]*S_XOR]
+        :ROWS .byte <[f_era+[ROWS-1-#]*S_ERASE]
+flhi    :ROWS .byte >[f_or+[ROWS-1-#]*S_OR]
+        :ROWS .byte >[f_copy+[ROWS-1-#]*S_COPY]
+        :ROWS .byte >[f_inv+[ROWS-1-#]*S_INVERT]
+        :ROWS .byte >[f_xor+[ROWS-1-#]*S_XOR]
+        :ROWS .byte >[f_era+[ROWS-1-#]*S_ERASE]
+
+; ---------------------------------------------------------------- variables
+
+        .ifdef PF_BSS
+code_end = *
+        org PF_BSS
+        .endif
+tables  = [*+255]&$FF00         ; 16 pages, from the first page boundary
+        org tables+16*256
+        .def :pf_clip_l = *
+        .ds 2
+        .def :pf_clip_r = *
+        .ds 2
+        .def :pf_clip_t = *
+        .ds 1
+        .def :pf_clip_b = *
+        .ds 1
+screen  .ds 2
+height  .ds 1
+first   .ds 1
+count   .ds 1
+mode    .ds 1
+lmask   .ds 1
+rmask   .ds 1
+emask   .ds 1
+rclip   .ds 1                   ; last column of the clip rectangle
+yy      .ds 2
+pieces  .ds 1                   ; glyph columns in the font: count + extra pieces
+stride  .ds 1
+saved   .ds ROWS
+scratch .ds 48                  ; clipped rows are drawn here: the longest line in bytes
+        .ifdef PF_BSS
+        .def :?pf_bss = *       ; the other files' variables go on from here
+        org code_end
+        .endif
+
+        .endl

@@ -1,4 +1,5 @@
 ; propfont core, for every cc65 target. Self-modifying: must run from RAM. Not reentrant.
+; ../mads has the same code for MADS: what changes here should change there too.
 ;
 ; Text is drawn a string at a time. cur[] holds the unfinished screen byte of
 ; each row; a byte goes to the screen once, when it is full. Shifts are table

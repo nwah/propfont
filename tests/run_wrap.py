@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Wrap random texts with pf_wrap and pf_wrap_styled and compare every line with a plain
 model; draw boxes of them with pf_draw_box and pf_draw_box_styled and compare the screen; then
-time wrapping on the Atari. Usage: run_wrap.py [seed] [target ...]
+time wrapping on the Atari. Usage: run_wrap.py [--mads] [seed] [target ...]
 The targets are atari, apple2, c64, zx and coco; all but coco (it needs XRoar) by default.
-Boxes are drawn on atari, zx and coco."""
+Boxes are drawn on atari, zx and coco. With --mads, only the atari version for MADS."""
 import os
 import re
 import shutil
@@ -11,8 +11,9 @@ import subprocess
 import sys
 from multiprocessing import Pool
 
-ARGUMENTS = sys.argv[1:]
-del sys.argv[1:]                # run.py takes its seed from there, and knows no targets
+MADS = ['--mads'] if '--mads' in sys.argv else []
+ARGUMENTS = [argument for argument in sys.argv[1:] if argument not in MADS]
+sys.argv[1:] = MADS             # run.py takes its seed from there, and knows no targets
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -44,7 +45,7 @@ ADDRESS = dict(atari=lambda px, py: py * 40 + (px >> 3), zx=run_zx.address,
 CORE = dict(atari='cc65', apple2='cc65', c64='cc65', zx='z88dk', coco='cmoc')
 SOURCES = 'propfont', 'pf_style', 'pf_wrap', 'pf_wrap_styled'
 BOX_SOURCES = SOURCES + ('pf_box', 'pf_box_styled')
-OUT = os.path.join(ROOT, 'build', 'tests')
+OUT = run.out
 CLOCK = 1789773                 # Hz, NTSC Atari, screen off
 rnd = run.rnd
 
@@ -290,7 +291,7 @@ def build_6502(target, records, data, name, box=False, *defines):
     defines = (macro + '=1',) + (('BOX=1',) if box else ()) + defines
     options = [option for define in defines for option in ('--asm-define', define)]
     sources = [HERE + '/wrap_driver.s']
-    sources += [f'{ROOT}/{source}' for source in core_sources(target, box)]
+    sources += run.library(work, *(source[4:-2] for source in core_sources(target, box)))
     subprocess.run(['cl65', '-t', 'sim6502', '-o', work + '/test', '--asm-include-dir', work,
                     '--asm-include-dir', ROOT + '/src/cc65', '--obj-path', work]
                    + options + sources, check=True, cwd=work)
@@ -547,7 +548,7 @@ def main():
     unknown = [target for target in arguments if target not in TARGETS]
     if unknown:
         sys.exit(f"unknown target {unknown[0]}; there are {', '.join(TARGETS)}")
-    targets = arguments or list(TARGETS[:-1])
+    targets = ['atari'] if MADS else arguments or list(TARGETS[:-1])
     good = True
     for target in targets:
         good = test(target, seed) and good

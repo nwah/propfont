@@ -2,7 +2,8 @@
 # make builds everything that the installed compilers can: cc65 for atari, apple2 and c64,
 # z88dk for msx, zx and adam, cmoc and lwtools for coco. make TARGET=zx (or another) builds
 # only that library, as build/propfont-$(TARGET).lib (libpropfont-coco.a for coco). Its header is propfont.h in src/cc65,
-# src/z88dk or src/cmoc.
+# src/z88dk or src/cmoc. The version for MADS in src/mads is source to include, with nothing to
+# build but its demos.
 BUILD   = build
 TARGETS = atari apple2 c64
 ZTARGETS = msx zx adam
@@ -17,6 +18,8 @@ COCO    = $(BUILD)/coco
 # The name that cmoc -l looks for
 COCOLIB = $(BUILD)/libpropfont-coco.a
 CCORE   = src/cmoc
+# The assembler for the MADS version, if it is not on PATH: make madsdemo MADS=path/to/mads
+MADS    = mads
 # cmoc and lwtools can also be in the defoogi container
 ifeq ($(shell command -v lwasm),)
 DEFOOGI = defoogi
@@ -34,6 +37,9 @@ all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib)
 endif
 ifneq ($(shell command -v lwasm),)
 all: $(COCOLIB)
+endif
+ifneq ($(shell command -v "$(MADS)"),)
+all: madsdemo
 endif
 endif
 
@@ -76,6 +82,12 @@ $(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
 $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex: $(BUILD)/%.xex: demos/atari/%.c $(CORE)/propfont.h $(CORE)/pf_style.h $(CORE)/pf_wrap.h $(LIB)
 	cl65 -t atari -O -I $(CORE) -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ --obj-path $(BUILD) $< $(LIB)
 	@rm -f $(<:.c=.o)
+
+# The MADS demos, build/mads/hello.xex and wrap.xex
+madsdemo: $(BUILD)/mads/hello.xex $(BUILD)/mads/wrap.xex
+$(BUILD)/mads/%.xex: demos/mads/%.asm $(wildcard src/mads/*.asm)
+	@mkdir -p $(@D)
+	"$(MADS)" $< -i:src/mads -o:$@
 
 # The demo with another font: make fontdemo FONT=file.pf (8-12 rows, ASCII)
 fontdemo: $(LIB)
@@ -209,13 +221,17 @@ cocodemo: $(COCOLIB)
 # The version is in each header, as they are copied on their own. This checks that they agree.
 version:
 	@for f in $(CORE)/propfont.h $(CORE)/propfont.inc $(ZCORE)/propfont.h $(ZCORE)/propfont.inc \
-	  $(CCORE)/propfont.h $(CCORE)/propfont.inc; do \
+	  $(CCORE)/propfont.h $(CCORE)/propfont.inc src/mads/propfont.asm; do \
 	  echo $$(sed -nE 's/.*PF_VERSION_(MAJOR|MINOR|PATCH) *(=|equ)? *([0-9]+).*/\3/p' $$f) | tr ' ' .; \
 	  sed -nE 's/.*PF_VERSION  *"(.*)".*/\1/p' $$f; \
 	done | sort -u | { read v; if read other; then echo "versions differ: $$v, $$other"; exit 1; fi; echo $$v; }
 
 test:
 	python3 tests/run.py
+
+test-mads:
+	MADS="$(MADS)" python3 tests/run.py --mads
+	MADS="$(MADS)" python3 tests/run_wrap.py --mads
 
 test-apple2:
 	python3 tests/run_apple2.py
@@ -241,5 +257,5 @@ test-coco:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-apple2 test-c64 test-msx test-adam test-zx \
+.PHONY: all version madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx \
         test-wrap test-coco clean

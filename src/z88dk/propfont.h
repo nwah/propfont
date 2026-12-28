@@ -4,10 +4,10 @@
 #ifndef PROPFONT_H
 #define PROPFONT_H
 
-#define PF_VERSION        "0.2.1"
+#define PF_VERSION        "0.2.2"
 #define PF_VERSION_MAJOR  0
 #define PF_VERSION_MINOR  2
-#define PF_VERSION_PATCH  1
+#define PF_VERSION_PATCH  2
 
 #if defined(__MSX__) || defined(__ADAM__)
 #define PF_SCREEN  ((void *)0x0000)     /* the pattern table in VRAM */

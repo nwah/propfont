@@ -13,7 +13,7 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens.
 
 | Machine | Screen | Compiler | Chars/sec |
 |---|---|---|---|
-| [Atari 8-bit](#atari-8-bit) | GRAPHICS 8 (ANTIC F), 320x192 | cc65 | 2,820 |
+| [Atari 8-bit](#atari-8-bit) | GRAPHICS 8 (ANTIC F), 320x192 | cc65, [MADS](#mad-assembler-mads) | 2,820 |
 | [Apple II](#apple-ii) | hi-res, 280x192 | cc65 | 2,400 |
 | [Commodore 64](#commodore-64) | bitmap mode, 320x200 | cc65 | 2,330 |
 | [MSX](#msx) | SCREEN 2, 256x192 | z88dk | 2,750 |
@@ -51,6 +51,8 @@ The header is `propfont.h`, in `src/cc65`, `src/z88dk` or `src/cmoc`. It adapts 
 compiler's target, and `PF_SCREEN_WIDTH` and `PF_SCREEN_HEIGHT` give the size of the
 screen. For assembly there is a `propfont.inc` next to it. The [API
 reference](#api-reference) explains each function.
+
+For Mad-Assembler there is source to include, in `src/mads`: see [its section](#mad-assembler-mads).
 
 The font has to be in your machine's own format: see the next section.
 
@@ -497,7 +499,7 @@ not tested on the Apple II and C64, which share the Atari's code.
 | `pf_text_width` | `pf_str` = text; returns A (low), X (high) | HL = text; returns HL |
 | `pf_line` | A = line; returns A (low), X (high) | – |
 
-On the CoCo, see [its section](#coco).
+On the CoCo, see [its section](#coco). The Atari's routines are the same in cc65 and MADS.
 
 - On the 6502, `pf_ptr`, `pf_str`, `pf_x` and `pf_y` are words in zero page. Every
   routine destroys A, X and Y. The parameters can change too, so set them for each call.
@@ -508,7 +510,7 @@ On the CoCo, see [its section](#coco).
 
 ### Version
 
-This is version 0.2.1. The API may still change before 1.0. Each header has it as
+This is version 0.2.2. The API may still change before 1.0. Each header has it as
 `PF_VERSION_MAJOR`, `PF_VERSION_MINOR` and `PF_VERSION_PATCH`, and in C also as the
 string `PF_VERSION`. `make version` prints it, and checks that the headers agree.
 
@@ -525,7 +527,7 @@ There are three cores: `src/cc65/propfont.s` for the 6502, `src/z88dk/propfont.a
 for the Z80 and `src/cmoc/propfont.asm` for the 6809, which shifts with `MUL` as well as
 tables. For the first two, what depends on a machine's screen is in its `screen.inc`, in
 `src/atari`, `src/apple2`, `src/c64`, `src/msx`, `src/zx` and `src/adam`. The demos are in `demos`, laid out the same
-way.
+way. `src/mads` is the 6502 core again, for MADS.
 
 ## Limits
 
@@ -557,6 +559,60 @@ See `demos/atari/hello.c` for C and `demos/atari/demo.s` for assembly.
   `pf_init`.
 - Uses 90 bytes of zero page, about 2.7K of code and tables, and about 4.5K of
   BSS, most of it shift tables.
+
+### Mad-Assembler (MADS)
+
+`src/mads` has the whole library as source for [MADS](https://github.com/tebe6502/Mad-Assembler),
+for the XL and XE (and the 400 and 800). There is nothing to build or link: include the files you
+need.
+
+```
+        mwa #font pf_ptr        ; a font from the ROM's characters
+        mwa #$E000 pf_str
+        jsr pf_from_charset
+        mwa $58 pf_ptr          ; the screen, after GRAPHICS 8
+        jsr pf_init
+        mwa #font pf_ptr
+        jsr pf_set_font
+
+        mwa #20 pf_x
+        mwa #92 pf_y
+        mwa #text pf_str
+        jsr pf_draw
+        jmp *
+
+text    .by 'Hello from MADS!' 0
+
+        icl 'propfont.asm'
+        icl 'pf_charset.asm'
+font    .ds PF_CHARSET_SIZE     ; or, with a font file: font ins 'file.pf'
+```
+
+| File | |
+|---|---|
+| `propfont.asm` | the library. Include it first |
+| `pf_charset.asm` | `pf_from_charset` and `pf_from_intl_charset` |
+| `pf_style.asm` | [text styles](#text-styles) |
+| `pf_wrap.asm` | [`pf_wrap`](#pf_wrap), and `pf_wrap_styled` if `pf_style.asm` is there |
+| `pf_box.asm` | [`pf_draw_box`](#pf_draw_box), and `pf_draw_box_styled` if `pf_style.asm` is there. Needs `pf_wrap.asm` |
+
+Routines, parameters and fonts are those of the cc65 version: see [From assembly](#from-assembly)
+and the comments at the top of each file.
+
+- **Write text in single quotes, or with `.by` or `dta c`.** In MADS, `.byte "text"` makes screen
+  codes, not ATASCII.
+- Uses 86 bytes of zero page, $80-$D5. For another place, define `PF_ZP` before the `icl`.
+- Uses about 2.5K for the code and 4.2K for tables and variables, which go right after the code (up
+  to 255 bytes more, to align them). Define `PF_BSS` to put them elsewhere, best at a page
+  boundary. With all the files, it is 4.3K and 4.8K.
+- Everything but the `pf_` and `PF_` names is in `.local` blocks, out of the way of your labels.
+
+`demos/mads/hello.asm` is the program above, and `demos/mads/wrap.asm` has wrapped and styled text:
+
+    make madsdemo     # build/mads/hello.xex and wrap.xex
+    make test-mads    # the Atari's tests, on this version
+
+Add `MADS=path/to/mads` if it is not on `PATH`. The tests also need cc65. Tested with MADS 2.1.7.
 
 ### International characters
 
