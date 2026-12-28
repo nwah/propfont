@@ -55,7 +55,7 @@ case
         ENDC
         ldb     ,u+
         stb     style
-        andb    #31
+        andb    #63
         jsr     pf_set_style
         stu     from
         stu     text

@@ -77,7 +77,7 @@ case:
         jsr get
 .endif
         sta style
-        and #31
+        and #63
         jsr pf_set_style
         lda p
         sta text

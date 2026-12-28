@@ -1,7 +1,7 @@
 ; Runs the drawings in cases.bin (see run_zx.py) in z88dk-ticks: after each, the
 ; screen, its attributes and the text's width go to port $55.
     INCLUDE "propfont.inc"
-IFDEF STYLED                        ; the style is in the mode's high 5 bits
+IFDEF STYLED
     INCLUDE "pf_style.inc"
 ENDIF
     PUBLIC PF_WORK, draw_start, draw_end, all_done
@@ -35,19 +35,17 @@ fill:
     ld hl,CASES+3
 case:
     push bc
+    ld b,(hl)                       ; mode, style
+    inc hl
     ld a,(hl)
     inc hl
     push hl
 IFDEF STYLED
-    ld c,a
-    rrca
-    rrca
-    rrca
-    and 31
+    push bc
     call pf_set_style
-    ld a,c
-    and 7
+    pop bc
 ENDIF
+    ld a,b
     call pf_set_mode
     pop hl
     ld de,pf_clip_l

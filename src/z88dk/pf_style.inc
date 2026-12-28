@@ -13,3 +13,4 @@
     defc PF_UNDERLINE = 4   ; dotted, in the font's last row
     defc PF_STRIKE    = 8   ; a line through row height/2
     defc PF_OUTLINE   = 16  ; only the edge around each glyph, and 1 wider
+    defc PF_DIM       = 32  ; every other pixel, as a checkerboard

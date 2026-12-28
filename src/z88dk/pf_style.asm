@@ -42,7 +42,7 @@
     defc TO_EDGE2 = $D1-MIDDLE
     defc TO_MID  = $E2-MIDDLE
     defc COLUMNS = 16
-    defc DOTS    = $55              ; the underline, at odd screen positions
+    defc DOTS    = $55              ; the underline, at odd screen positions; dim starts with them
 
 pf_set_style:
     ld (style),a
@@ -493,12 +493,47 @@ pc_lines:
 extent:
     ld e,0
     bit 3,b                         ; PF_STRIKE
-    jr z,pc_under
+    jr z,pc_dim
     srl a
     call pc_line
     ld a,(hl)
     or e
     ld (hl),a
+pc_dim:
+    bit 5,b                         ; PF_DIM
+    jr z,pc_under
+    ld a,(top+1)                    ; the dots of the last row stay in step with the screen,
+    add a,c
+    dec a
+    rrca
+    ld a,(dots+1)
+    jr nc,pc_even
+    cpl
+pc_even:
+    ld d,a
+    call first_band
+    ld ixh,a
+    ld hl,OUTC-1
+    ld a,l
+    add a,c
+    ld l,a
+pc_dots:
+    ld a,(hl)
+    and d
+    ld (hl),a
+    ld a,l
+    dec l
+    and 15                          ; OUTC is 16 bytes, aligned
+    jr z,pc_under
+    dec ixh
+    jr z,pc_leans
+    ld a,d                          ; and each row up has the other ones
+    cpl
+    ld d,a
+    jr pc_dots
+pc_leans:                           ; but where the lean moves it a pixel, the same
+    ld ixh,3
+    jr pc_dots
 pc_under:
     ld a,(height)
     dec a
@@ -516,13 +551,8 @@ pc_store:
     ld a,l
     add a,c
     ld l,a                          ; the last row
-    ld a,b
-    and PF_ITALIC
-    jr z,pc_band
-    ld a,(pad)                      ; the row below the font moves with the last three
-    add a,3
-pc_band:
-    ld ixh,a                        ; rows before the next shift; 0 is 256
+    call first_band
+    ld ixh,a                        ; rows before the next shift
     push hl
 column:
     ld a,0
@@ -566,6 +596,14 @@ pc_same:
     cp COLUMNS
     ret c
     jr flush
+
+first_band:                         ; B = style -> A = rows from the last one up to where
+    ld a,b                          ; italics move over by a pixel; 0 is 256
+    and PF_ITALIC
+    ret z
+    ld a,(pad)                      ; the row below the font moves with the last three
+    add a,3
+    ret
 
 pc_line:                            ; A = row of the font -> HL = where in OUTC
     ld hl,pad

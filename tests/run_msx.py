@@ -27,7 +27,7 @@ def initial():
     return bytearray((a * 37 + (a >> 8) * 11 + 5) & 255 for a in range(SIZE))
 
 def width(case, f):
-    """What pf_text_width should return, or pf_styled_width if the mode byte has a style."""
+    """What pf_text_width should return, or pf_styled_width if the mode has a style."""
     if case[0] >> 3:
         line = run.styled(f, case[7], case[5], case[0] >> 3)[0]
         return line['w'][0]
@@ -42,7 +42,7 @@ def model(case, f, scr, address=msx_address):
     """Draw one case into scr; address(px, py) gives the screen's layout."""
     mode, l, r, t, b, x, y, text = case
     if mode >> 3:
-        f, text, pad = run.styled(f, text, x, mode >> 3)
+        f, text, pad = run.styled(f, text, x, mode >> 3, y)
         mode &= 7; y -= pad
     rows = range(max(0, t - y), min(f['h'], b - y))
     if l >= r or not rows: return
@@ -66,7 +66,7 @@ def model(case, f, scr, address=msx_address):
 def serialise(cases, font, base=BASE):
     """cases.bin: font address, count, cases, then the font in column order."""
     word = lambda v: (v & 0xFFFF).to_bytes(2, 'little')
-    body = b''.join(bytes([m]) + word(l) + word(r) + bytes([t, b]) + word(x) + word(y) +
+    body = b''.join(bytes([m & 7, m >> 3]) + word(l) + word(r) + bytes([t, b]) + word(x) + word(y) +
                     text + b'\0' for m, l, r, t, b, x, y, text in cases)
     return word(base + 3 + len(body)) + bytes([len(cases)]) + body + font
 

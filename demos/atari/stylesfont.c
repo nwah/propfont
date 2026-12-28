@@ -10,7 +10,7 @@
 #define STYLED_X  112
 #define ROM_X     216
 #define TOP       22
-#define SPACING   18
+#define SPACING   16
 
 extern const unsigned char font[];
 extern const char font_name[];
@@ -26,6 +26,7 @@ static const struct {
     { PF_UNDERLINE, "Underline" },
     { PF_STRIKE, "Strike" },
     { PF_OUTLINE, "Outline" },
+    { PF_DIM, "Dim" },
     { PF_BOLD + PF_ITALIC, "Bold italic" },
     { PF_BOLD + PF_OUTLINE, "Bold outline" },
     { PF_ITALIC + PF_UNDERLINE, "Italic link" }

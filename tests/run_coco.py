@@ -232,7 +232,7 @@ def timing(program, boot, styling=False):
         tall = font(11, narrow['w'])
         for name, style, face in (('bold', 1, narrow), ('italic', 2, narrow), ('b+i', 3, narrow),
                                   ('under', 4, narrow), ('strike', 8, narrow),
-                                  ('outline', 16, narrow), ('b+i', 3, tall)):
+                                  ('outline', 16, narrow), ('dim', 32, narrow), ('b+i', 3, tall)):
             report(name, 1 | style << 3, short, face, f"{face['h']} rows, {len(short)} characters")
         return
     for name, mode in ('OR', 0), ('COPY', 1), ('INVERT', 2), ('XOR', 3), ('ERASE', 4):

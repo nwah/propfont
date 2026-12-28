@@ -33,7 +33,7 @@ def model(case, fonts):
     mode, left, right, top, bottom, number, start, line, text = case
     font = fonts[number]
     if mode >> 3:
-        font, text, pad = run.styled(font, text, start, mode >> 3)
+        font, text, pad = run.styled(font, text, start, mode >> 3, line)
         mode &= 7
         line -= pad
     screen = bytearray(((at & 255) ^ ((at >> 8) * 37 + 11)) & 255 for at in range(SIZE))
@@ -86,7 +86,7 @@ def simulate(cases, fonts, fill, name, styling=False):
         return '%d,%d' % (value & 255, value >> 8 & 255)
     lines = ['cases:']
     for index, (mode, left, right, top, bottom, number, start, line, _) in enumerate(cases):
-        lines.append(f' .byte {mode},{word(left)},{word(right)},{top},{bottom}\n'
+        lines.append(f' .byte {mode & 7},{mode >> 3},{word(left)},{word(right)},{top},{bottom}\n'
                      f' .addr font{number}\n .byte {word(start)},{word(line)}\n'
                      f' .addr text{index}')
     lines.append(' .byte $FF')
@@ -241,7 +241,7 @@ def timing(styling=False):
         tall = font(11, (usual * 6)[:96])
         for name, style, face in (('bold', 1, narrow), ('italic', 2, narrow), ('b+i', 3, narrow),
                                   ('under', 4, narrow), ('strike', 8, narrow),
-                                  ('outline', 16, narrow), ('b+i', 3, tall)):
+                                  ('outline', 16, narrow), ('dim', 32, narrow), ('b+i', 3, tall)):
             width = run.styled(face, short, 3, style)[0]['w'][0]
             assert 3 + width <= WIDTH, f'{name}: the text is {width} pixels wide'
             report(name, 1 | style << 3, short, face, f"{face['h']} rows, {len(short)} characters")

@@ -13,7 +13,7 @@ LINES, W = 64, 320
 STYLED_ONLY = '--styled' in sys.argv
 ARGS = [a for a in sys.argv[1:] if a not in ('--styled', '--mads')]
 SEED = int(ARGS[0]) if ARGS else 1
-BOLD, ITALIC, UNDERLINE, STRIKE, OUTLINE = 1, 2, 4, 8, 16
+BOLD, ITALIC, UNDERLINE, STRIKE, OUTLINE, DIM = 1, 2, 4, 8, 16, 32
 rnd = random.Random(SEED)
 
 def font(height, first, count, wide=False):
@@ -47,10 +47,10 @@ def library(d, *sources):
     """What cl65 needs to link with the library: these sources, or the version for MADS"""
     return mads.library(d) if MADS else [f'{root}/src/{s}.s' for s in sources]
 
-def styled(f, text, x, style, odd=1):
+def styled(f, text, x, style, y=0, odd=1):
     """Styled text as plain text: a font of one glyph, the whole line, the text that
     draws it, and how many lines above y to draw it. Underline is where the screen x
-    is odd (0: where it is even)."""
+    is odd (0: where it is even), dim where x + y is, after the lean."""
     h, bold = f['h'], style & BOLD
     lead = 1 if style & OUTLINE else 0
     pad = lead if h <= 14 else 0            # rows added above and below
@@ -69,18 +69,22 @@ def styled(f, text, x, style, odd=1):
         ink = [(above | below | row << 1 | row >> 1) & ~row & (1 << total) - 1
                for above, row, below in zip(padded, ink, padded[2:])]
     if style & STRIKE: ink[pad + h // 2] |= (1 << total) - 1
+    lean_at = lambda r: max(0, (h - 1 - (r - pad)) // 3) if style & ITALIC else 0
+    if style & DIM:
+        ink = [line & sum(1 << total - 1 - i for i in range(total)
+                          if (x + i + lean_at(r) + y - pad + r) % 2 == odd)
+               for r, line in enumerate(ink)]
     if style & UNDERLINE:
         ink[pad + h - 1] |= sum(1 << total - 1 - i for i in range(total) if (x + i) % 2 == odd)
     rows = []
     for r, line in enumerate(ink):
-        shift = max(0, (h - 1 - (r - pad)) // 3) if style & ITALIC else 0
-        rows.append([line << lean - shift if total else 0])
+        rows.append([line << lean - lean_at(r) if total else 0])
     return (dict(h=len(ink), first=1, count=1, w=[total + lean], rows=rows),
             b'\1' if total else b'', pad)
 
 def restyle(cases):
-    """Put a random style above the mode in each case's mode byte, rarely none"""
-    return [(c[0] | (0 if rnd.random() < .1 else rnd.randrange(1, 32)) << 3,) + c[1:]
+    """Put a random style above the mode in each case's mode, rarely none"""
+    return [(c[0] | (0 if rnd.random() < .1 else rnd.randrange(1, 64)) << 3,) + c[1:]
             for c in cases]
 
 def styled_heights(n, count):
@@ -91,7 +95,7 @@ def styled_heights(n, count):
 def model(case, fonts):
     mode, l, r, t, b, fi, x, y, text = case; f = fonts[fi]
     if mode >> 3:
-        f, text, pad = styled(f, text, x, mode >> 3)
+        f, text, pad = styled(f, text, x, mode >> 3, y)
         mode &= 7; y -= pad
     scr = bytearray(((i & 255) ^ ((i >> 8) * 37 + 11)) & 255 for i in range(LINES * 40))
     total = 0
@@ -113,7 +117,7 @@ def build(cases, fonts, fill, name, styling=False):
     w = lambda v: '%d,%d' % (v & 255, v >> 8 & 255)
     s = ['cases:']
     for i, (m, l, r, t, b, fi, x, y, text) in enumerate(cases):
-        s.append(f' .byte {m},{w(l)},{w(r)},{t},{b}\n .addr font{fi}\n .byte {w(x)},{w(y)}\n .addr text{i}')
+        s.append(f' .byte {m & 7},{m >> 3},{w(l)},{w(r)},{t},{b}\n .addr font{fi}\n .byte {w(x)},{w(y)}\n .addr text{i}')
     s.append(' .byte $FF')
     data = [(f'font{i}', font_bytes(f)) for i, f in enumerate(fonts)] + \
            [(f'text{i}', list(c[8]) + [0]) for i, c in enumerate(cases)]
@@ -208,7 +212,7 @@ def timing(styling=False):
         tall['rows'] = [[rnd.getrandbits(w) for w in f['w']] for _ in range(11)]
         short = text[:44]
         for name, style, face in (('bold', 1, f), ('italic', 2, f), ('b+i', 3, f),
-                                  ('under', 4, f), ('strike', 8, f), ('outline', 16, f),
+                                  ('under', 4, f), ('strike', 8, f), ('outline', 16, f), ('dim', 32, f),
                                   ('b+i', 3, tall)):
             assert 3 + styled(face, short, 3, style)[0]['w'][0] <= W, f'{name}: too wide'
             print(f'{name:7} {per_character(1 | style << 3, short, face):5.0f} cycles a character '

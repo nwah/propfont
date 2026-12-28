@@ -11,6 +11,7 @@ PF_ITALIC    = 2                ; 1 pixel to the right for every 3 rows from the
 PF_UNDERLINE = 4                ; dotted, in the font's last row
 PF_STRIKE    = 8                ; a line through row height/2
 PF_OUTLINE   = 16               ; only the edge around each glyph, and 1 wider
+PF_DIM       = 32               ; every other pixel, as a checkerboard
 
 ; How it works:
 ; The text is put together in strip[], 16 screen bytes wide, a byte column at a time. A
@@ -430,7 +431,7 @@ pc_edge lda lead
 pc_lines
         lda style
         and #PF_STRIKE
-        beq pc_under
+        beq pc_dim
         lda height
         lsr @
         clc
@@ -439,6 +440,33 @@ pc_lines
         lda extent
         ora out,x
         sta out,x
+pc_dim  lda style
+        and #PF_DIM
+        beq pc_under
+        lda top                 ; the dots of the last row stay in step with the screen,
+        clc
+        adc last
+        lsr @
+        lda dots
+        bcc @+
+        eor #$FF
+@       sta slant
+        jsr first_band
+        ldx last
+pc_dots lda slant
+        and out,x
+        sta out,x
+        dex
+        bmi pc_under
+        dey
+        beq pc_leans
+        lda slant               ; and each row up has the other ones
+        eor #$FF
+        sta slant
+        bne pc_dots             ; always
+pc_leans
+        ldy #3                  ; but where the lean moves it a pixel, the same
+        bne pc_dots             ; always
 pc_under
         lda style
         and #PF_UNDERLINE
@@ -457,15 +485,8 @@ pc_store
         asl @
         ora column
         sta at
-        ldy #0                  ; more rows than there are
-        lda style
-        and #PF_ITALIC
-        beq @+
-        ldy #3
-        lda pad                 ; the row below the font moves with the last three
-        beq @+
-        iny
-@       sty band
+        jsr first_band
+        sty band
         lda #0
         sta slant
 pc_shift
@@ -499,6 +520,18 @@ pc_stored
         beq flush
         clc
         rts
+
+; Y = rows from the last one up to where italics move over by a pixel. Keeps X.
+first_band
+        ldy #0                  ; more rows than there are
+        lda style
+        and #PF_ITALIC
+        beq @+
+        ldy #3
+        lda pad                 ; the row below the font moves with the last three
+        beq @+
+        iny
+@       rts
 
 ; Draw strip[]
 flush   lda left
@@ -554,7 +587,7 @@ pad     .ds 1                   ; empty rows above and below the font: 1 or 0
 lean    .ds 1                   ; pixels that the top row leans to the right
 height  .ds 1                   ; of the font
 bottom  .ds 1                   ; the row after the font's last one
-dots    .ds 1                   ; the underline in this column
+dots    .ds 1                   ; every other pixel of a column
 some    .ds 1                   ; not 0 when there is anything to draw
 shift   .ds 1
 column  .ds 1

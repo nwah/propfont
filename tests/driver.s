@@ -1,6 +1,6 @@
 ; Runs the cases in cases.inc under sim65 and writes the screen after each.
 .include "propfont.inc"
-.ifdef STYLED                   ; the style is in the mode's high 5 bits
+.ifdef STYLED
 .include "pf_style.inc"
 .endif
 .import exit
@@ -34,6 +34,9 @@ startup:
         lda #0
         jmp exit
 :       sta m
+        iny
+        lda (p),y
+        sta style
 .if FILL
         ldx #0                  ; background pattern
         lda #<screen
@@ -51,7 +54,7 @@ startup:
         cpx #>(SIZE+255)
         bne @fill
 .endif
-        ldy #1
+        ldy #2
         ldx #0
 @clip:  lda (p),y               ; l, r, t, b
         sta clip,x
@@ -73,14 +76,8 @@ startup:
         sta pf_clip_b
         jsr pf_set_clip
 .ifdef STYLED
-        lda m
-        lsr a
-        lsr a
-        lsr a
+        lda style
         jsr pf_set_style
-        lda m
-        and #7
-        sta m
 .endif
         lda m
         jsr pf_set_mode
@@ -149,7 +146,7 @@ startup:
 .endif
         lda p
         clc
-        adc #15
+        adc #16
         sta p
         bcc :+
         inc p+1
@@ -157,6 +154,7 @@ startup:
 
 .bss
 m:      .res 1
+style:  .res 1
 font:   .res 2
 clip:   .res 14
 args:   .res 4

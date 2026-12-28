@@ -90,7 +90,7 @@ other ways.
 
 ## Using text styles
 
-![Eight styles in Helvetica Condensed 10, each next to the plain text and in the Atari ROM's font, and a line that mixes them](docs/images/demo-atari-styles.png)
+![Nine styles in Helvetica Condensed 10, each next to the plain text and in the Atari ROM's font, and a line that mixes them](docs/images/demo-atari-styles.png)
 
 An optional style module makes faux bold and italic, underlined, struck through and outlined text
 from the font you have. Include its header, `pf_style.h`, and link with the same library as always:
@@ -389,7 +389,7 @@ yourself. On the C64, each byte of a line is 8 after the last.
 
 ### Text styles
 
-![Plain, bold, italic, underlined, struck through and outlined text, and the first four together, on the Atari](docs/images/styles-atari.png)
+![Plain, bold, italic, underlined, struck through, outlined and dim text, and four styles together, on the Atari](docs/images/styles-atari.png)
 
 An optional module draws these from the current font. [Using text styles](#using-text-styles) shows
 how. It has its own header, `pf_style.h` (`pf_style.inc` for assembly), next to `propfont.h`. It is
@@ -418,6 +418,7 @@ unsigned pf_styled_width(const char *text);
 | `PF_UNDERLINE` | every other pixel of the font's last row. The dots of neighboring texts line up |
 | `PF_STRIKE` | a line through the middle row (height / 2, from 0) |
 | `PF_OUTLINE` | only the edge around each glyph: the glyph moved 1 pixel up, down, left and right, without the glyph itself. Each becomes 1 pixel wider |
+| `PF_DIM` | every other pixel, as a checkerboard, for example for a menu item that can't be chosen. The dots line up with the screen's, whatever the text's position |
 
 - The width and background of italic text include the pixels that its top leans to the right:
   a third of the height less one, 3 for an 11-row font. So text drawn after it doesn't cut it off.
@@ -425,7 +426,9 @@ unsigned pf_styled_width(const char *text);
   and one below, background included, so it starts at `y - 1` and keeps its baseline. Lines of it
   need a pixel or two more between them. In fonts of 15 and 16 rows there is no room for these
   rows, and the edge ends at the font's first and last.
-- With other styles, bold comes before the outline, and lines and the lean after it.
+- With other styles, bold comes before the outline, and lines and the lean after it. Dim
+  takes pixels from all of them but the underline, which is dotted already.
+- Dim suits bold or large text best: thin strokes lose half of their few pixels.
 - Text with a style takes about 4 times as long to draw as plain text, bold
   about 5 times and an outline about 7 times. For a lot of it, a bold or italic font is quicker.
 - Uses about 1.1K of code and 428 bytes of BSS on the Atari, Apple II and C64, 0.9K and 256 bytes
@@ -510,7 +513,7 @@ On the CoCo, see [its section](#coco). The Atari's routines are the same in cc65
 
 ### Version
 
-This is version 0.2.2. The API may still change before 1.0. Each header has it as
+This is version 0.2.3. The API may still change before 1.0. Each header has it as
 `PF_VERSION_MAJOR`, `PF_VERSION_MINOR` and `PF_VERSION_PATCH`, and in C also as the
 string `PF_VERSION`. `make version` prints it, and checks that the headers agree.
 

@@ -52,14 +52,14 @@ def converted_font(height, wide):
     return original
 
 
-def styled(font, text, start, style):
+def styled(font, text, start, style, line=0):
     """run.styled() for this file's fonts. Underline is where the screen x is even."""
     height, first, baseline, glyphs = font
     packed = [[int(''.join(map(str, glyph[row])) or '0', 2) for glyph in glyphs]
               for row in range(height)]
     face = dict(h=height, first=first, count=len(glyphs),
                 w=[len(glyph[0]) for glyph in glyphs], rows=packed)
-    line, text, pad = run.styled(face, text, start, style, odd=0)
+    line, text, pad = run.styled(face, text, start, style, line, odd=0)
     width = line['w'][0]
     glyph = [[row[0] >> width - 1 - at & 1 for at in range(width)] for row in line['rows']]
     return (line['h'], line['first'], baseline, [glyph]), text, pad
@@ -69,7 +69,7 @@ def model(case, fonts):
     mode, left, right, top, bottom, number, start, line, text = case
     font = fonts[number]
     if mode >> 3:
-        font, text, pad = styled(font, text, start, mode >> 3)
+        font, text, pad = styled(font, text, start, mode >> 3, line)
         mode &= 7
         line -= pad
     height, first, _, glyphs = font
@@ -100,7 +100,7 @@ def simulate(cases, fonts, fill, name, styling=False):
         return '%d,%d' % (value & 255, value >> 8 & 255)
     lines = ['cases:']
     for index, (mode, left, right, top, bottom, number, start, line, _) in enumerate(cases):
-        lines.append(f' .byte {mode},{word(left)},{word(right)},{top},{bottom}\n'
+        lines.append(f' .byte {mode & 7},{mode >> 3},{word(left)},{word(right)},{top},{bottom}\n'
                      f' .addr font{number}\n .byte {word(start)},{word(line)}\n'
                      f' .addr text{index}')
     lines.append(' .byte $FF')
@@ -195,7 +195,7 @@ def timing(styling=False):
         tall = font(11, (usual * 6)[:96])
         for name, style, face in (('bold', 1, narrow), ('italic', 2, narrow), ('b+i', 3, narrow),
                                   ('under', 4, narrow), ('strike', 8, narrow),
-                                  ('outline', 16, narrow), ('b+i', 3, tall)):
+                                  ('outline', 16, narrow), ('dim', 32, narrow), ('b+i', 3, tall)):
             width = len(styled(face, short, 3, style)[0][3][0][0])
             assert 3 + width <= WIDTH, f'{name}: the text is {width} pixels wide'
             report(name, 1 | style << 3, short, face, f'{face[0]} rows, {len(short)} characters')

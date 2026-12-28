@@ -6,7 +6,7 @@
 
     defc PF_VERSION_MAJOR = 0
     defc PF_VERSION_MINOR = 2
-    defc PF_VERSION_PATCH = 2
+    defc PF_VERSION_PATCH = 3
 
 IFDEF __MSX__
     defc PF_SCREEN = $0000  ; the pattern table in VRAM, as set by the BIOS ($2000 also works)

@@ -36,7 +36,7 @@ pf_draw_styled  EXPORT
 pf_styled_width EXPORT
 
 COLUMNS equ 16
-DOTS    equ $55                 ; the underline, at odd screen positions
+DOTS    equ $55                 ; the underline, at odd screen positions; dim starts with them
 
 * The part of the core's direct page that it leaves alone
 part    equ 64                  ; the unfinished column; 16 bytes each
@@ -52,6 +52,7 @@ first   equ 168                 ; the font in use
 count   equ 169
 widths  equ 170
 glyphs  equ 172
+mask    equ 174                 ; the pixels that stay in a dim row
 dots    equ 175
 some    equ 176                 ; not 0 when there is anything to draw
 shift   equ 177
@@ -439,13 +440,43 @@ pc_around
 pc_lines
         lda     >style
         bita    #PF_STRIKE
-        beq     pc_under
+        beq     pc_dim
         ldb     <height
         lsrb
         addb    >pad
         lda     <extent
         ora     b,x
         sta     b,x
+pc_dim  lda     >style
+        bita    #PF_DIM
+        beq     pc_under
+        ldb     <ypos+1         ; the dots of the last row stay in step with the screen,
+        addb    <total
+        decb
+        lda     <dots
+        lsrb
+        bcc     pc_even
+        coma
+pc_even sta     <mask
+        bsr     firstband
+        ldb     <total
+        abx
+pc_dots lda     ,-x
+        anda    <mask
+        sta     ,x
+        dec     <left
+        beq     pc_dimmed
+        dec     <band
+        beq     pc_leans
+        com     <mask           ; and each row up has the other ones
+        bra     pc_dots
+pc_leans
+        ldb     #3              ; but where the lean moves it a pixel, the same
+        stb     <band
+        bra     pc_dots
+pc_dimmed
+        ldb     <total
+        stb     <left
 pc_under
         lda     >style
         bita    #PF_UNDERLINE
@@ -466,13 +497,7 @@ pc_store
         ldy     #strip
         leay    d,y
         clr     <mult
-        ldb     #3
-        addb    >pad            ; the row below the font moves with the last three
-        lda     >style
-        bita    #PF_ITALIC
-        bne     pc_band
-        clrb                    ; 256 rows
-pc_band stb     <band
+        bsr     firstband
 pc_row  lda     ,-x             ; upwards
         ldb     <mult
         beq     pc_zero
@@ -495,6 +520,17 @@ pc_same dec     <left
         cmpa    #COLUMNS
         bge     flush
         rts                     ; LT
+
+* <band = rows from the last one up to where italics move over by a pixel. Destroys A, B.
+firstband
+        ldb     #3
+        addb    >pad            ; the row below the font moves with the last three
+        lda     >style
+        bita    #PF_ITALIC
+        bne     fb_done
+        clrb                    ; 256 rows
+fb_done stb     <band
+        rts
 
 * X = back to out[] from the end of the rows, and <left = their number. Destroys B.
 toprow  ldb     <total

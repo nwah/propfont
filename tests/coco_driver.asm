@@ -1,7 +1,7 @@
 * Runs the cases at CASES, and sends the screen and the text's width to the Becker port
 * after each. If the first word is 0, it is a timing run instead: see tests/run_coco.py.
         INCLUDE "propfont.inc"
-        IFDEF STYLED            ; the style is in the mode's high 5 bits
+        IFDEF STYLED
         INCLUDE "pf_style.inc"
         ENDC
 start   EXPORT
@@ -69,13 +69,11 @@ word    ldb     ,u+
 setup   ldb     ,u+
         IFDEF STYLED
         pshs    b
-        lsrb
-        lsrb
-        lsrb
+        ldb     ,u
         jsr     pf_set_style
         puls    b
-        andb    #7
         ENDC
+        leau    1,u
         jsr     pf_set_mode
         bsr     word
         std     pf_clip_l

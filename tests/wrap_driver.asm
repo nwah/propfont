@@ -64,7 +64,7 @@ ENDIF
     ld a,(hl)
     inc hl
     ld (style),a
-    and 31
+    and 63
     call pf_set_style
     ld (from),hl
     ld (text),hl

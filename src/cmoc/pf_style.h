@@ -9,6 +9,7 @@
 #define PF_UNDERLINE  4  /* dotted, in the font's last row */
 #define PF_STRIKE     8  /* a line through the middle row */
 #define PF_OUTLINE    16 /* only the edge around each glyph, and 1 wider */
+#define PF_DIM        32 /* every other pixel, as a checkerboard */
 
 /* The styles for pf_draw_styled, added together: PF_BOLD + PF_ITALIC. pf_draw ignores them. */
 void pf_set_style(unsigned char style);

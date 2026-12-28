@@ -14,3 +14,4 @@ PF_ITALIC       equ 2   ; 1 pixel to the right for every 3 rows from the bottom
 PF_UNDERLINE    equ 4   ; dotted, in the font's last row
 PF_STRIKE       equ 8   ; a line through row height/2
 PF_OUTLINE      equ 16  ; only the edge around each glyph, and 1 wider
+PF_DIM          equ 32  ; every other pixel, as a checkerboard

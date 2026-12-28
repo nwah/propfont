@@ -119,7 +119,7 @@ def properties(font, text, size, width, style, newline, calls):
         if line.startswith(b' ') and start and text[start - 1] != newline:
             return call, f'{line!r} starts with a space'
         if len(line) > 1:
-            across = run.styled(font, line, 0, style & 31)[0]['w'][0]
+            across = run.styled(font, line, 0, style & 63)[0]['w'][0]
             if across > width:
                 return call, f'{line!r} is {across} wide, more than {width}'
         start = rest
@@ -141,7 +141,7 @@ def draw_box(target, font, case, screen):
     for rest, line in lines:
         if left < font['h']:
             return start, drawn
-        look = mode | (0 if style & PLAIN else style & 31) << 3
+        look = mode | (0 if style & PLAIN else style & 63) << 3
         run_msx.model((look, 0, WIDTH[target], 0, HEIGHT, x, y, line), font, screen,
                       ADDRESS[target])
         step = spacing or font['h']
@@ -180,7 +180,7 @@ def random_text(font, newline, longest):
 
 
 def random_style():
-    return rnd.randrange(32) | (PLAIN if rnd.random() < .5 else 0)
+    return rnd.randrange(64) | (PLAIN if rnd.random() < .5 else 0)
 
 
 def random_case(target, font, longest):
@@ -404,7 +404,7 @@ def describe(call):
 
 
 def kind_of(style):
-    return f"{'plain' if style & PLAIN else 'styled'} style {style & 31}"
+    return f"{'plain' if style & PLAIN else 'styled'} style {style & 63}"
 
 
 def check(target, font, cases, output):

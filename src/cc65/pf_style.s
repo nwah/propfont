@@ -22,7 +22,7 @@
 .ifdef __APPLE2__
 PIXELS  = 7
 ALL     = $7F
-DOTS    = $55                   ; underline at even screen positions
+DOTS    = $55                   ; underline at even screen positions; dim starts with them
 .else
 PIXELS  = 8
 ALL     = $FF
@@ -56,7 +56,7 @@ pad:    .res 1                  ; empty rows above and below the font: 1 or 0
 lean:   .res 1                  ; pixels that the top row leans to the right
 height: .res 1                  ; of the font
 bottom: .res 1                  ; the row after the font's last one
-dots:   .res 1                  ; the underline in this column
+dots:   .res 1                  ; every other pixel of this column
 some:   .res 1                  ; not 0 when there is anything to draw
 shift:  .res 1
 column: .res 1
@@ -470,7 +470,7 @@ put_column:
         bpl :-
 @lines: lda style
         and #PF_STRIKE
-        beq @under
+        beq @dim
         lda height
         lsr a
         clc
@@ -479,6 +479,32 @@ put_column:
         lda extent
         ora out,x
         sta out,x
+@dim:   lda style
+        and #PF_DIM
+        beq @under
+        lda top                 ; the dots of the last row stay in step with the screen,
+        clc
+        adc last
+        lsr a
+        lda dots
+        bcc :+
+        eor #ALL
+:       sta slant
+        jsr first_band
+        ldx last
+@dots:  lda slant
+        and out,x
+        sta out,x
+        dex
+        bmi @under
+        dey
+        beq @leans
+        lda slant               ; and each row up has the other ones
+        eor #ALL
+        sta slant
+        bne @dots               ; always
+@leans: ldy #3                  ; but where the lean moves it a pixel, the same
+        bne @dots               ; always
 @under: lda style
         and #PF_UNDERLINE
         beq @store
@@ -487,12 +513,13 @@ put_column:
         and extent
         ora out-1,x
         sta out-1,x
+@store:
 .if PIXELS = 7
         lda dots
         eor #ALL
         sta dots
 .endif
-@store: ldx last
+        ldx last
         txa                     ; last row * COLUMNS + column
         asl a
         asl a
@@ -500,15 +527,8 @@ put_column:
         asl a
         ora column
         sta at
-        ldy #0                  ; more rows than there are
-        lda style
-        and #PF_ITALIC
-        beq :+
-        ldy #3
-        lda pad                 ; the row below the font moves with the last three
-        beq :+
-        iny
-:       sty band
+        jsr first_band
+        sty band
         lda #0
         sta slant
 @shift: jsr set_shift
@@ -541,6 +561,18 @@ put_column:
         beq flush
         clc
         rts
+
+; Y = rows from the last one up to where italics move over by a pixel. Keeps X.
+first_band:
+        ldy #0                  ; more rows than there are
+        lda style
+        and #PF_ITALIC
+        beq :+
+        ldy #3
+        lda pad                 ; the row below the font moves with the last three
+        beq :+
+        iny
+:       rts
 
 ; Draw strip[]
 flush:  lda left

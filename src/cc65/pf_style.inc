@@ -12,3 +12,4 @@ PF_ITALIC    = 2           ; 1 pixel to the right for every 3 rows from the bott
 PF_UNDERLINE = 4           ; dotted, in the font's last row
 PF_STRIKE    = 8           ; a line through row height/2
 PF_OUTLINE   = 16          ; only the edge around each glyph, and 1 wider
+PF_DIM       = 32          ; every other pixel, as a checkerboard
