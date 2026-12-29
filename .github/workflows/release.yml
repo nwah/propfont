@@ -1,0 +1,69 @@
+# Pushing a tag such as v0.3.2 builds and tests every library, and makes a release of them.
+# Run by hand, it does the same without the release: the zips are the run's artifact.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # defoogi 1.4.9 has cc65, z88dk, cmoc and lwtools, but not SDCC
+    container: fozztexx/defoogi@sha256:efcdf27eddff6ce695d2970f55a6446872b676682f730e20017198e3cd1c1523
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag is the headers' version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(make -s version)
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "::error::the tag is $GITHUB_REF_NAME, the headers say $version"; exit 1; }
+
+      - name: Install SDCC
+        run: |
+          curl -fsSL --retry 5 -o /tmp/sdcc.tar.bz2 https://downloads.sourceforge.net/project/sdcc/sdcc-linux-amd64/4.6.0/sdcc-4.6.0-amd64-unknown-linux2.5.tar.bz2
+          echo "f6b929c62ed3082a26087885e0f1f9bf41878602ef1f57e40b11b4a01bf4f366  /tmp/sdcc.tar.bz2" | sha256sum -c
+          tar xjf /tmp/sdcc.tar.bz2 -C /opt
+          echo /opt/sdcc-4.6.0/bin >> "$GITHUB_PATH"
+
+      - name: Build
+        run: make -j4 dist
+
+      # The ones that need no emulator with a screen
+      - name: Test
+        run: |
+          make test
+          make test-apple2
+          make test-c64
+          make test-zx
+          make test-wrap
+          make test-tables
+          make test-sdcc
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: propfont
+          path: build/dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: propfont
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

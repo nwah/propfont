@@ -258,6 +258,26 @@ cocodemo: $(COCOLIB)
 	$(DEFOOGI) cmoc -I$(CCORE) --intdir=$(COCO)/demo -o $(BUILD)/fontdemo-coco.bin \
 	  demos/coco/demo.c demos/coco/demo_font.asm -L$(BUILD) -lpropfont-coco
 
+# What a release has: for each machine a zip of its libraries, with all choices of shift tables,
+# and their headers. This needs every compiler but MADS.
+DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(ZTARGETS:%=$(BUILD)/propfont-%.lib) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL)
+DISTHEADERS = propfont pf_style pf_wrap
+# $(call pack,name,files) makes build/dist/propfont-name-version.zip
+define pack
+	@set -e; name=propfont-$(1)-$$($(MAKE) -s --no-print-directory version); \
+	  mkdir $(BUILD)/dist/$$name; cp $(2) README.md LICENSE $(BUILD)/dist/$$name; \
+	  cd $(BUILD)/dist; zip -qr $$name.zip $$name; rm -r $$name; echo $$name.zip
+
+endef
+dist: version $(DISTLIBS)
+	rm -rf $(BUILD)/dist
+	@mkdir -p $(BUILD)/dist
+	$(foreach t,atari apple2 c64,$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(wildcard src/$(t)/*.cfg) $(foreach h,$(DISTHEADERS),$(CORE)/$(h).h $(CORE)/$(h).inc)))
+	$(foreach t,$(ZTARGETS),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(foreach h,$(DISTHEADERS),$(ZCORE)/$(h).h $(ZCORE)/$(h).inc)))
+	$(foreach t,$(SDCCTARGETS:%=sdcc-%),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(DISTHEADERS:%=$(ZCORE)/%.h)))
+	$(call pack,coco,$(COCOLIB) $(COCOSMALL) $(foreach h,$(DISTHEADERS),$(CCORE)/$(h).h $(CCORE)/$(h).inc))
+	$(call pack,mads,$(wildcard src/mads/*.asm))
+
 # The version is in each header, as they are copied on their own. This checks that they agree.
 version:
 	@for f in $(CORE)/propfont.h $(CORE)/propfont.inc $(ZCORE)/propfont.h $(ZCORE)/propfont.inc \
@@ -313,5 +333,5 @@ test-coco-tables:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc \
+.PHONY: all version dist test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc \
         test-wrap test-coco clean
