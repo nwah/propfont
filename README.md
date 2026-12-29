@@ -58,14 +58,17 @@ The font has to be in your machine's own format: see the next section.
 
 ## Preparing fonts
 
-No fonts are included. Get one as a `.pf` file, then convert it if your machine needs it:
+Get a font as a `.pf` file, then convert it if your machine needs it:
 
 1. **Get a `.pf` font**, in one of a few ways:
+   - Take one from [`fonts/x11`](fonts/x11/README.md): Helvetica, Times, New Century Schoolbook, Courier,
+     Charter and Symbol from the X Window System, in 8 to 17 pixels
    - Use the [web-based conversion tool](https://noahburney.xyz/propfont/)
    - `tools/macfont.py` extracts them from classic Mac bitmap font files. [See details](tools/README.md)
    - `tools/fixed2pf.py` makes them from fixed-width 8-bit fonts (ZX Spectrum, Atari, C64, CoCo, MSX,
      BBC Micro, Amstrad CPC or PC), by trimming the blank columns around each character. [See details](tools/README.md)
    - `tools/font2pf.py` renders them from TrueType and OpenType fonts, at the size you give in. [See details](tools/README.md)
+   - `tools/bdf2pf.py` converts BDF bitmap fonts. [See details](tools/README.md#bdf2pfpy)
 
 2. **Convert it for your machine:**
 
@@ -1043,4 +1046,4 @@ It has not been run on a real machine.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The fonts in `fonts/x11` have [their own licenses](fonts/x11/README.md#licenses).

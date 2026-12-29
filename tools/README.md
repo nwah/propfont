@@ -7,6 +7,7 @@ Python 3 scripts that make fonts for propfont.
 | [`macfont.py`](#macfontpy) | Classic Mac bitmap fonts to `.pf` | Pillow 10.1 or later |
 | [`fixed2pf.py`](#fixed2pfpy) | Fixed-width 8-bit fonts to proportional `.pf` | – |
 | [`font2pf.py`](#font2pfpy) | TrueType and OpenType fonts to `.pf` | Pillow 10.1 or later |
+| [`bdf2pf.py`](#bdf2pfpy) | BDF bitmap fonts, such as the X Window System's, to `.pf` | Pillow 10.1 or later |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
 | [`pfpet.py`](#pfpetpy) | `.pf` to PETSCII order, for the C64 | – |
 | [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
@@ -170,6 +171,16 @@ At these sizes a stem is one pixel wide, so the result depends mostly on the hin
 Classic Mac fonts don't have this problem: they have built-in bitmaps, drawn by hand pixel
 by pixel for each size. `macfont.py` copies those, and renders nothing. That is also why it
 only has the sizes that are in the file.
+
+## bdf2pf.py
+
+    python3 tools/bdf2pf.py [-o DIR] FILE.bdf...
+
+Converts printable ASCII from BDF bitmap fonts to `NAME.pf`. The pixels and spacing are the font's own.
+A character that isn't in the font gets a warning.
+
+`x11fonts.sh` uses it to make the fonts in [`fonts/x11`](../fonts/x11/README.md) from the X Window
+System's packages.
 
 ## pf7.py and pfcol.py
 
