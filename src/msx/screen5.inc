@@ -11,7 +11,6 @@
     defc DIRECT_MODES = 5
     defc INK   = PF_WORK/256+TABLE_PAGES+4
     defc MASK  = INK+4
-    PUBLIC pf_set_colors
 
 MACRO SET_ADDRESS                   ; DE = address, with bit 14 for writing. Destroys A
     ld a,e

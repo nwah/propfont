@@ -27,6 +27,26 @@ _pf_set_clip:
     ld (pf_clip_l),hl
     jp pf_set_clip
 
+IFDEF PF_SCREEN5
+    PUBLIC _pf_set_colors
+_pf_set_colors:
+    pop hl
+    pop bc                          ; background
+    pop de                          ; text
+    push hl
+    ld a,e
+    rlca
+    rlca
+    rlca
+    rlca
+    and $F0
+    ld e,a
+    ld a,c
+    and $0F
+    or e
+    jp pf_set_colors
+ENDIF
+
 _pf_draw:
     pop af
     pop hl

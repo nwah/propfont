@@ -9,7 +9,9 @@
 #define PF_VERSION_MINOR  3
 #define PF_VERSION_PATCH  2
 
-#if defined(__MSX__) || defined(__ADAM__)
+#if defined(__MSX__) && defined(PF_SCREEN5)
+#define PF_SCREEN  ((void *)0)          /* the MSX2's SCREEN 5: a page, 0-3 */
+#elif defined(__MSX__) || defined(__ADAM__)
 #define PF_SCREEN  ((void *)0x0000)     /* the pattern table in VRAM */
 #elif defined(__SPECTRUM__)
 #define PF_SCREEN  ((void *)0x4000)     /* or 0xC000, for a 128's second screen */
@@ -17,7 +19,11 @@
 #error "propfont: no support for this target (use zcc +msx, +zx or +coleco -subtype=adam, or sdcc -D__MSX__ or -D__SPECTRUM__)"
 #endif
 #define PF_SCREEN_WIDTH   256
+#if defined(__MSX__) && defined(PF_SCREEN5)
+#define PF_SCREEN_HEIGHT  212
+#else
 #define PF_SCREEN_HEIGHT  192
+#endif
 
 #define PF_OR      0  /* set text pixels, keep the background */
 #define PF_COPY    1  /* text and its background box (fastest) */
@@ -38,6 +44,11 @@ void pf_set_clip(unsigned int left, unsigned int top,
 /* x, y: top left of the text; may be negative or off screen. */
 void pf_draw(int x, int y, const char *text) __smallc __z88dk_callee;
 unsigned int pf_text_width(const char *text) __z88dk_fastcall;
+
+#if defined(__MSX__) && defined(PF_SCREEN5)
+/* The colors to draw in, 0-15. pf_init makes them 15 on 4. */
+void pf_set_colors(unsigned char text, unsigned char background) __smallc __z88dk_callee;
+#endif
 
 #define PF_CHARSET_SIZE (4 + 96 + 96 * 8)
 /* Make a proportional font from 8x8 characters 32-127, for example the ROM's:

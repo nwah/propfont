@@ -175,11 +175,7 @@ ENDIF
     ld (pf_clip_r),hl
     xor a
     ld (pf_clip_t),a
-IFDEF PF_SCREEN5
-    ld a,212
-ELSE
-    ld a,192
-ENDIF
+    ld a,PF_SCREEN_HEIGHT
     ld (pf_clip_b),a
     call pf_set_clip
     ld a,PF_COPY

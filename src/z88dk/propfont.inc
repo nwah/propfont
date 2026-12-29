@@ -8,8 +8,12 @@
     defc PF_VERSION_MINOR = 3
     defc PF_VERSION_PATCH = 2
 
+IFDEF PF_SCREEN5             ; the MSX2's SCREEN 5: with -D__MSX__ -DPF_SCREEN5
+    defc PF_SCREEN = 0      ; a page, 0-3
+ELSE
 IFDEF __MSX__
     defc PF_SCREEN = $0000  ; the pattern table in VRAM, as set by the BIOS ($2000 also works)
+ENDIF
 ENDIF
 IFDEF __ADAM__
     defc PF_SCREEN = $0000  ; the same, as set by z88dk
@@ -18,13 +22,18 @@ IFDEF __SPECTRUM__
     defc PF_SCREEN = $4000  ; or $C000, for a 128's second screen
 ENDIF
     defc PF_SCREEN_WIDTH  = 256
+IFDEF PF_SCREEN5
+    defc PF_SCREEN_HEIGHT = 212
+    GLOBAL pf_set_colors    ; A = color of the text * 16 + the background's. pf_init makes them $F4
+ELSE
     defc PF_SCREEN_HEIGHT = 192
+ENDIF
 
     GLOBAL pf_init          ; HL = screen, for example PF_SCREEN. Builds tables; whole screen, PF_COPY
     GLOBAL pf_set_screen    ; HL = screen; keeps the tables
     GLOBAL pf_set_font      ; HL = font
     GLOBAL pf_set_mode      ; A = PF_*
-    GLOBAL pf_set_clip      ; uses pf_clip_l/r (words, right exclusive, 0-256), pf_clip_t/b (bytes, 0-192)
+    GLOBAL pf_set_clip      ; uses pf_clip_l/r (words, right exclusive, 0-256), pf_clip_t/b (bytes, 0-PF_SCREEN_HEIGHT)
     GLOBAL pf_draw          ; HL = text, 0-ended; DE = x, BC = y of its top left (signed)
     GLOBAL pf_text_width    ; HL = text -> HL = width in pixels
     GLOBAL pf_from_charset  ; HL = 8x8 characters 32-127 (768 bytes), DE = buffer of PF_CHARSET_SIZE
@@ -36,7 +45,7 @@ ENDIF
     GLOBAL pf_clip_l, pf_clip_r, pf_clip_t, pf_clip_b
 
 ; The library needs 5K of RAM on a 256-byte boundary, 3K with half the shift tables or 1K
-; with none (see pf_tables.inc). It takes its own, unless the program says where:
+; with none (see pf_tables.inc), and 2K more in SCREEN 5. It takes its own, unless the program says where:
 ;   PUBLIC PF_WORK
 ;   defc PF_WORK = $C000
 
