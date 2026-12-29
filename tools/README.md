@@ -10,7 +10,6 @@ Python 3 scripts that make fonts for propfont.
 | [`bdf2pf.py`](#bdf2pfpy) | BDF bitmap fonts, such as the X Window System's, to `.pf` | Pillow 10.1 or later |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
 | [`pfpet.py`](#pfpetpy) | `.pf` to PETSCII order, for the C64 | – |
-| [`pfstretch.py`](#pfstretchpy) | Pixels of 2 or 4 bits in one color, for screens with more than one bit a pixel, such as the Atari's GRAPHICS 15 | – |
 | [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
 
 `sdcclib.py` is not a font tool: `make` uses it to convert z88dk's libraries for SDCC.
@@ -195,31 +194,6 @@ They have no options, and don't check that the input is a `.pf`.
 `pf7.py` stops with `too many wide glyphs` if a font doesn't fit. That can happen to
 a font that is fine as a `.pf`, because glyphs are cut into pieces of 7 pixels
 instead of 8.
-
-## pfstretch.py
-
-    python3 tools/pfstretch.py [--chars FIRST-LAST] BITS COLOR IN.pf OUT.pf
-
-Makes each pixel 2 or 4 bits wide, in one color, for screens with more than one bit a pixel. COLOR is 1-3 with 2
-bits, as in the Atari's GRAPHICS 7 and 15, and 1-15 with 4, as in the CoCo 3's 16 colors.
-
-    python3 tools/pfstretch.py 2 1 fonts/x11/Helvetica-8.pf orange.pf
-    python3 tools/pfstretch.py --chars a-z 4 15 fonts/x11/Helvetica-10.pf white.pf
-
-`--chars` keeps only a range of characters: `a-z`, `0-9` (the digits), or codes, as in `32-95` or
-`0x20-0x5F`. The others are skipped when drawing.
-
-A font can have 113 extra pieces of 8 bits for its wider glyphs. Those that end the same share
-pieces, but if there are still too many, the tool stops and says so. Of the 110 fonts in `fonts/x11`:
-
-| Characters | Fit at 2 bits | Fit at 4 bits |
-|---|---|---|
-| All of ASCII | 97 | 8 |
-| `32-95`, without lowercase | 108 | 35 |
-| `A-Z` | 110 | 106 |
-| `a-z` | 110 | 110 |
-
-See [the main README](../README.md#other-graphics-modes) for how to draw with them.
 
 ## pfpet.py
 

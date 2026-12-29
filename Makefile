@@ -20,6 +20,9 @@ A2LIB   = $(BUILD)/propfont-apple2.lib
 C64     = $(BUILD)/c64
 C64LIB  = $(BUILD)/propfont-c64.lib
 SMALL   = $(foreach target,atari c64,$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
+# The Atari's GRAPHICS 15 and 7, for programs that define PF_COLOR
+COLORLIB = $(BUILD)/propfont-atari-color.lib
+COLORLIBS = $(COLORLIB) $(BUILD)/propfont-atari-color-2k.lib $(BUILD)/propfont-atari-color-0k.lib
 ZSMALL  = $(foreach target,$(ZTARGETS) $(SCREENS),$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
 CORE    = src/cc65
 ZCORE   = src/z88dk
@@ -40,13 +43,13 @@ DEFOOGI = defoogi
 endif
 
 ifdef TARGET
-ANYTARGET = $(TARGETS) $(ZTARGETS) $(SCREENS) $(SDCCTARGETS:%=sdcc-%) $(SCREENS:%=sdcc-%) coco
+ANYTARGET = $(TARGETS) atari-color $(ZTARGETS) $(SCREENS) $(SDCCTARGETS:%=sdcc-%) $(SCREENS:%=sdcc-%) coco
 ifeq ($(filter $(TARGET),$(ANYTARGET)),)
 $(error TARGET must be one of: $(ANYTARGET))
 endif
 all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
 else
-all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(A2LIB) $(C64LIB) $(SMALL)
+all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(BUILD)/color.xex $(A2LIB) $(C64LIB) $(SMALL) $(COLORLIBS)
 ifneq ($(shell command -v z88dk-z80asm),)
 all: $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL)
 ifneq ($(shell command -v sdasz80),)
@@ -63,7 +66,7 @@ endif
 
 # A library is the shared core and the target's own pf_*.s. $(call library,target,name,options)
 define library
-$(BUILD)/$(2)/%.o: $(CORE)/%.s $(wildcard $(CORE)/*.inc) src/$(1)/screen.inc
+$(BUILD)/$(2)/%.o: $(CORE)/%.s $(wildcard $(CORE)/*.inc src/$(1)/*.inc)
 	@mkdir -p $$(@D)
 	ca65 -t $(1) $(3) -I $(CORE) -o $$@ $$<
 $(BUILD)/$(2)/%.o: src/$(1)/%.s $(wildcard $(CORE)/*.inc)
@@ -75,6 +78,8 @@ $(BUILD)/propfont-$(2).lib: $(patsubst %.s,$(BUILD)/$(2)/%.o,$(notdir $(wildcard
 endef
 $(foreach target,$(TARGETS),$(eval $(call library,$(target),$(target))))
 $(foreach target,atari c64,$(foreach tables,2 0,$(eval $(call library,$(target),$(target)-$(tables)k,-D PF_TABLES=$(tables)))))
+$(eval $(call library,atari,atari-color,-D PF_COLOR))
+$(foreach tables,2 0,$(eval $(call library,atari,atari-color-$(tables)k,-D PF_COLOR -D PF_TABLES=$(tables))))
 
 # The z88dk ones, with the names that zcc defines for the targets
 MACHINE_msx = __MSX__
@@ -124,21 +129,15 @@ $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex: $(BU
 	cl65 -t atari -O -I $(CORE) -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ --obj-path $(BUILD) $< $(LIB)
 	@rm -f $(<:.c=.o)
 
-# Text in color, in GRAPHICS 15. Its fonts are stretched to 2 bits a pixel, one for each color
-STRETCH = python3 tools/pfstretch.py
-COLORFONTS = title orange green white
+# Text in color, in GRAPHICS 15
 colordemo: $(BUILD)/color.xex
-$(BUILD)/color.xex: demos/atari/color.c tools/pfstretch.py tools/pf7.py $(CORE)/propfont.h $(CORE)/pf_wrap.h $(LIB) \
+$(BUILD)/color.xex: demos/atari/color.c $(CORE)/propfont.h $(CORE)/pf_style.h $(CORE)/pf_wrap.h $(COLORLIB) \
   fonts/x11/Helvetica-Bold-12.pf fonts/x11/Helvetica-8.pf
 	@mkdir -p $(BUILD)/color
-	$(STRETCH) 2 3 fonts/x11/Helvetica-Bold-12.pf $(BUILD)/color/title.pf
-	$(STRETCH) 2 1 fonts/x11/Helvetica-8.pf $(BUILD)/color/orange.pf
-	$(STRETCH) 2 2 fonts/x11/Helvetica-8.pf $(BUILD)/color/green.pf
-	$(STRETCH) 2 3 fonts/x11/Helvetica-8.pf $(BUILD)/color/white.pf
-	@{ echo .rodata; for f in $(COLORFONTS); do echo ".export _$$f"; echo "_$$f: .incbin \"$$f.pf\""; done; } \
+	printf '.export _title, _body\n.rodata\n_title: .incbin "Helvetica-Bold-12.pf"\n_body: .incbin "Helvetica-8.pf"\n' \
 	  > $(BUILD)/color/fonts.s
-	cl65 -t atari -O -I $(CORE) --bin-include-dir $(BUILD)/color --obj-path $(BUILD)/color \
-	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ demos/atari/color.c $(BUILD)/color/fonts.s $(LIB)
+	cl65 -t atari -O -D PF_COLOR -I $(CORE) --bin-include-dir fonts/x11 --obj-path $(BUILD)/color \
+	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ demos/atari/color.c $(BUILD)/color/fonts.s $(COLORLIB)
 
 # The MADS demos, build/mads/hello.xex and wrap.xex
 madsdemo: $(BUILD)/mads/hello.xex $(BUILD)/mads/wrap.xex
@@ -294,7 +293,7 @@ coco3demo: $(BUILD)/libpropfont-coco3-80.a
 
 # What a release has: for each machine a zip of its libraries, with all choices of shift tables,
 # and their headers. This needs every compiler but MADS.
-DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL) $(COCO3LIBS)
+DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(COLORLIBS) $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL) $(COCO3LIBS)
 DISTHEADERS = propfont pf_style pf_wrap
 # $(call pack,name,files) makes build/dist/propfont-name-version.zip
 define pack
@@ -327,6 +326,8 @@ test:
 test-tables:
 	python3 tests/run.py --tables=2
 	python3 tests/run.py --tables=0
+	python3 tests/run_color.py --tables=2
+	python3 tests/run_color.py --tables=0
 	python3 tests/run_c64.py --tables=2
 	python3 tests/run_c64.py --tables=0
 	python3 tests/run_zx.py --tables=2
@@ -334,6 +335,7 @@ test-tables:
 
 test-mads:
 	MADS="$(MADS)" python3 tests/run.py --mads
+	MADS="$(MADS)" python3 tests/run_color.py --mads
 	MADS="$(MADS)" python3 tests/run_wrap.py --mads
 
 test-apple2:
@@ -358,8 +360,9 @@ test-msx2:
 test-sdcc:
 	python3 tests/run_sdcc.py
 
-test-stretch:
-	python3 tests/run_stretch.py
+# The Atari's GRAPHICS 15 and 7
+test-color:
+	python3 tests/run_color.py
 
 test-wrap:
 	python3 tests/run_wrap.py
@@ -378,5 +381,5 @@ test-coco3:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version dist test-tables test-coco-tables madsdemo colordemo test-stretch fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo coco3demo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
+.PHONY: all version dist test-tables test-coco-tables madsdemo colordemo test-color fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo coco3demo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
         test-wrap test-coco test-coco3 clean

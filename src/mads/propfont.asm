@@ -1,4 +1,5 @@
-; propfont: fast proportional text for GRAPHICS 8 (ANTIC F) on the Atari 8-bit
+; propfont: fast proportional text for GRAPHICS 8 (ANTIC F) on the Atari 8-bit, and in color for
+; GRAPHICS 15 and 7
 ; (Mad-Assembler version)
 ;
 ;       icl 'propfont.asm'      ; at any address, but in RAM: it modifies itself
@@ -14,12 +15,16 @@
 ;                               ; are right after each file's code
 ;       PF_TABLES               ; K of shift tables: 4 if not defined. 2 is about 9% slower and
 ;                               ; 0, no tables, 25-55%
+;       PF_COLOR                ; for GRAPHICS 15 and 7, in any two of the 4 colors. This takes 3
+;                               ; more bytes of zero page and 1042 more at PF_BSS
 ;
 ; Every routine destroys A, X and Y. Set the zero-page parameters, then JSR. Not reentrant.
 ;
 ;       pf_init                 ; pf_ptr = screen. Builds tables.
 ;       pf_set_screen           ; pf_ptr = screen; keeps the tables
 ;       pf_set_stride           ; A = bytes per line (max 48); pf_init sets 40
+;       pf_set_colors           ; A = the text's color * 16 + the background's, with PF_COLOR.
+;                               ; pf_init sets $10
 ;       pf_line                 ; A = line, from 0 -> A/X = its address
 ;       pf_set_font             ; pf_ptr = font
 ;       pf_set_mode             ; A = PF_*
@@ -37,7 +42,11 @@ PF_VERSION_MAJOR = 0
 PF_VERSION_MINOR = 3
 PF_VERSION_PATCH = 2
 
+        .ifdef PF_COLOR
+PF_SCREEN_WIDTH  = 160
+        .else
 PF_SCREEN_WIDTH  = 320
+        .endif
 PF_SCREEN_HEIGHT = 192
 PF_MAX_HEIGHT    = 16
 
@@ -71,6 +80,13 @@ pf_y   = PF_ZP+6
 
         .local pf
 
+        .macro COLUMN_OFFSET    ; Y = col -> its offset from dst
+        .ifdef PF_COLOR         ; 2 bytes a column
+        tya
+        asl @
+        tay
+        .endif
+        .endm
         .macro SET_SHIFT        ; A = shift -> now or rotate, and later. Keeps X
         .if PF_TABLES=4
         clc
@@ -113,13 +129,23 @@ sidx    = rcol+1
 keep    = sidx+1
 piece   = keep+1                ; next piece of a wide glyph
 tmp     = piece+1               ; a word
+        .ifdef PF_COLOR
+tint    = tmp+2                 ; PF_OR, PF_ERASE: the color. PF_XOR: the bits not to flip
+edge0   = tint+1                ; keep0 and keep1 of the pixels to put back
+edge1   = edge0+1
+        ert edge1+1>$100        ; PF_ZP is too high
+        .else
         ert tmp+2>$100          ; PF_ZP is too high
+        .endif
 
 ; ---------------------------------------------------------------- setup
 
         .def :pf_init = *
         jsr pf_set_screen
         jsr build_tables
+        .ifdef PF_COLOR
+        jsr color_setup
+        .endif
         lda #40
         sta stride
 
@@ -277,7 +303,11 @@ sf_patch
         ENTRY towide, fllo, flhi
         ENTRY toedge, fllo, flhi
         ENTRY toplain, fllo, flhi
+        .ifdef PF_COLOR
+        jmp set_tint
+        .else
         rts
+        .endif
 
 ; ---------------------------------------------------------------- measure
 
@@ -465,6 +495,7 @@ full    ldy col
         bcc edge
         cpy rcol
         bcs edge
+        COLUMN_OFFSET
 toflush jsr $FFFF
 flushed inc col
         lda rcol
@@ -511,6 +542,7 @@ wide_full
         bcc wf_edge
         cpy rcol
         bcs wf_edge
+        COLUMN_OFFSET
 towide = *
         jsr $FFFF
 wf_done inc col
@@ -540,13 +572,17 @@ m_right and rmask
 m_mask  eor #$FF
         beq m_plain
         sta keep
+        .ifdef PF_COLOR
+        jsr set_edges
+        .endif
+        COLUMN_OFFSET
 tosave = *
         jsr $FFFF
 toedge = *
         jsr $FFFF
 torest = *
         jmp $FFFF
-m_plain
+m_plain COLUMN_OFFSET
 toplain = *
         jmp $FFFF
 m_none  rts
@@ -749,6 +785,93 @@ column  pha
         ora tmp
         rts
 
+        .ifdef PF_COLOR
+; ---------------------------------------------------------------- colors
+
+; 2 bits a pixel, so the 8 pixels of a column are 2 bytes. Tables turn them into two colors as
+; they are drawn:
+;   ink0, ink1    the left and right byte in the text's and the background's color
+;   keep0, keep1  the bits that stay when only the text's pixels are drawn
+
+; Build the tables that don't depend on the colors, and start with color 1 on 0
+color_setup
+        ldy #0
+cs_byte tya
+        and #$0F
+        tax
+        lda expand,x
+        eor #$FF
+        sta keep1,y
+        tya
+        lsr @
+        lsr @
+        lsr @
+        lsr @
+        tax
+        lda expand,x
+        eor #$FF
+        sta keep0,y
+        iny
+        bne cs_byte
+        lda #$10
+
+        .def :pf_set_colors = *
+        pha
+        and #3
+        tax
+        lda fourfold,x
+        sta paper
+        pla
+        lsr @
+        lsr @
+        lsr @
+        lsr @
+        and #3
+        tax
+        lda fourfold,x
+        sta text
+        eor paper
+        sta tmp
+        ldy #15                 ; 4 pixels
+sc_four lda expand,y
+        and tmp
+        eor paper
+        ldx sixteen,y
+        :16 sta ink0+#,x
+        sty tmp+1
+        ldx tmp+1
+        :16 sta ink1+16*#,x
+        dey
+        bpl sc_four
+        ; go on to set_tint
+set_tint                        ; for the mode
+        lda text
+        ldx mode
+        beq st_set              ; PF_OR
+        cpx #PF_XOR
+        bne st_paper
+        eor paper
+        eor #$FF
+        jmp st_set
+st_paper
+        lda paper
+st_set  sta tint
+        rts
+
+set_edges                       ; keep = pixels to put back. Keeps Y
+        ldx keep
+        lda keep0,x
+        sta edge0
+        lda keep1,x
+        sta edge1
+        rts
+
+expand  .byte $00,$03,$0C,$0F,$30,$33,$3C,$3F,$C0,$C3,$CC,$CF,$F0,$F3,$FC,$FF ; each bit twice
+sixteen :16 .byte #*16
+fourfold
+        .byte $00,$55,$AA,$FF
+        .endif
+
 ; ---------------------------------------------------------------- unrolled rows
 
 ; :1 counts from 0, for row 15, up to 15, for row 0. (A repeated macro must get a plain #:
@@ -788,6 +911,84 @@ empty
         .endif
         sta cur+ROWS-1-:1
         .endm
+        .ifdef PF_COLOR
+        .macro ROW_SAVE
+        lda (dst+2*(ROWS-1-:1)),y
+        sta saved+ROWS-1-:1
+        iny
+        lda (dst+2*(ROWS-1-:1)),y
+        sta saved+ROWS+ROWS-1-:1
+        dey
+        .endm
+        .macro ROW_RESTORE      ; pixels in keep go back to what they were
+        lda (dst+2*(ROWS-1-:1)),y
+        eor saved+ROWS-1-:1
+        and edge0
+        eor saved+ROWS-1-:1
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda (dst+2*(ROWS-1-:1)),y
+        eor saved+ROWS+ROWS-1-:1
+        and edge1
+        eor saved+ROWS+ROWS-1-:1
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+        .endm
+        .macro ROW_COPY
+        ldx out+ROWS-1-:1
+        lda ink0,x
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda ink1,x
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+        .endm
+        .macro ROW_INVERT
+        lda out+ROWS-1-:1
+        eor #$FF
+        tax
+        lda ink0,x
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda ink1,x
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+        .endm
+        .macro ROW_OR           ; PF_ERASE too, in the other color
+        ldx out+ROWS-1-:1
+        beq none
+        lda (dst+2*(ROWS-1-:1)),y
+        eor tint
+        and keep0,x
+        eor tint
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda (dst+2*(ROWS-1-:1)),y
+        eor tint
+        and keep1,x
+        eor tint
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+none
+        .endm
+        .macro ROW_XOR
+        ldx out+ROWS-1-:1
+        beq none
+        lda keep0,x
+        ora tint
+        eor #$FF
+        eor (dst+2*(ROWS-1-:1)),y
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda keep1,x
+        ora tint
+        eor #$FF
+        eor (dst+2*(ROWS-1-:1)),y
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+none
+        .endm
+        .else
         .macro ROW_SAVE
         lda (dst+2*(ROWS-1-:1)),y
         sta saved+ROWS-1-:1
@@ -824,6 +1025,7 @@ empty
         and (dst+2*(ROWS-1-:1)),y
         sta (dst+2*(ROWS-1-:1)),y
         .endm
+        .endif
 
         .if PF_TABLES=4         ; bytes a row
 S_INSIDE  = 9
@@ -837,6 +1039,15 @@ S_CROSS   = 17
 S_INSIDE  = 12
 S_CROSS   = 20
         .endif
+        .ifdef PF_COLOR
+S_SAVE    = 12
+S_RESTORE = 26
+S_OR      = 28
+S_COPY    = 14
+S_INVERT  = 17
+S_XOR     = 28
+S_ERASE   = S_OR
+        .else
 S_SAVE    = 5
 S_RESTORE = 11
 S_OR      = 6
@@ -844,6 +1055,7 @@ S_COPY    = 4
 S_INVERT  = 6
 S_XOR     = 6
 S_ERASE   = 8
+        .endif
 
 inside  :ROWS ROW_INSIDE #
         ert *-inside<>ROWS*S_INSIDE
@@ -869,9 +1081,13 @@ f_inv   :ROWS ROW_INVERT #
 f_xor   :ROWS ROW_XOR #
         ert *-f_xor<>ROWS*S_XOR
         rts
+        .ifdef PF_COLOR
+f_era   = f_or
+        .else
 f_era   :ROWS ROW_ERASE #
         ert *-f_era<>ROWS*S_ERASE
         rts
+        .endif
 
         .if PF_TABLES=0
 turnlo  .byte <turn0,<turn1,<turn2,<turn3,<turn4,<turn5,<turn6,<turn7
@@ -931,7 +1147,17 @@ rclip   .ds 1                   ; last column of the clip rectangle
 yy      .ds 2
 pieces  .ds 1                   ; glyph columns in the font: count + extra pieces
 stride  .ds 1
+        .ifdef PF_COLOR
+saved   .ds 2*ROWS
+ink0    .ds 256
+ink1    .ds 256
+keep0   .ds 256
+keep1   .ds 256
+text    .ds 1                   ; colors, four times
+paper   .ds 1
+        .else
 saved   .ds ROWS
+        .endif
 scratch .ds 48                  ; clipped rows are drawn here: the longest line in bytes
         .ifdef PF_BSS
         .def :?pf_bss = *       ; the other files' variables go on from here

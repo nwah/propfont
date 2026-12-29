@@ -1,6 +1,6 @@
 # propfont
 
-Fast proportional text for 8-bit machines with 1-bit-per-pixel screens, and the MSX2's SCREEN 5 to 8.
+Fast proportional text for 8-bit machines, on 1-bit-per-pixel screens and some in color.
 
 <img src="docs/images/demo-atari.png" width="49%" alt="The Atari demo: drawing modes, one-pixel positions, clipping and its speed"> <img src="docs/images/demo-atari-sizes.png" width="49%" alt="Eleven fonts of 11 to 16 rows on one Atari screen">
 
@@ -14,6 +14,7 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens, and the 
 | Machine | Screen | Compiler | Chars/sec |
 |---|---|---|---|
 | [Atari 8-bit](#atari-8-bit) | GRAPHICS 8 (ANTIC F), 320x192 | cc65, [MADS](#mad-assembler-mads) | 2,820 |
+| | [GRAPHICS 15 and 7](#color-on-the-atari), 160 pixels, 4 colors | | 2,430 |
 | [Apple II](#apple-ii) | hi-res, 280x192 | cc65 | 2,400 |
 | [Commodore 64](#commodore-64) | bitmap mode, 320x200 | cc65 | 2,330 |
 | [MSX](#msx) | SCREEN 2 and 4, 256x192 | z88dk, [SDCC](#sdcc) | 2,750 |
@@ -29,7 +30,8 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens, and the 
 The speeds are what the demos show with the same narrow 11-row font (4 pixels a
 character on average), in PF_COPY with the screen on. They were measured in
 emulators: an NTSC 800XL, an enhanced IIe, an NTSC C64, an MSX1 at 60 Hz, a 48K Spectrum,
-an Adam and an NTSC CoCo 2 at 0.89 MHz. The CoCo 3's is at 1.79 MHz, with the 10-row Helvetica 10.
+an Adam and an NTSC CoCo 2 at 0.89 MHz. The CoCo 3's is at 1.79 MHz, with the 10-row Helvetica 10,
+and GRAPHICS 15's is with the 10-row Helvetica 8.
 
 ## Build
 
@@ -80,7 +82,7 @@ Get a font as a `.pf` file, then convert it if your machine needs it:
 
    | Machine | Format | Command |
    |---|---|---|
-   | Atari 8-bit | `.pf` | none, use it as it is (in [color modes](#other-graphics-modes), `tools/pfstretch.py`) |
+   | Atari 8-bit | `.pf` | none, use it as it is |
    | C64 | `.pf`, in PETSCII order | `python3 tools/pfpet.py IN.pf OUT.pf` |
    | Apple II | `.pf7` | `python3 tools/pf7.py IN.pf OUT.pf7` |
    | MSX, ZX Spectrum, Coleco Adam, CoCo | `.pfc` | `python3 tools/pfcol.py IN.pf OUT.pfc` |
@@ -217,7 +219,7 @@ the same names; how to call them is [below](#from-assembly).
   - [`pf_from_full_charset`](#pf_from_full_charset): the same, from a whole 2K character set (MSX)
   - [`pf_from_intl_charset`](#pf_from_intl_charset): the same, from an international character set (Atari)
 - [Drawing](#drawing)
-  - [`pf_set_colors`](#pf_set_colors): set the colors (MSX2, SCREEN 5 to 8)
+  - [`pf_set_colors`](#pf_set_colors): set the colors (MSX2, SCREEN 5 to 8, and the Atari's GRAPHICS 15 and 7)
   - [`pf_draw`](#pf_draw): draw a string
   - [`pf_set_mode`](#pf_set_mode): set the drawing mode
   - [`pf_set_clip`](#pf_set_clip): set the clip rectangle
@@ -335,7 +337,8 @@ See [International characters](#international-characters).
 void pf_set_colors(unsigned char text, unsigned char background);
 ```
 
-*MSX2 only, SCREEN 5 to 8.* Sets the colors to draw in. See [MSX2](#msx2).
+*MSX2's SCREEN 5 to 8 and the Atari's GRAPHICS 15 and 7, with their own libraries.* Sets the colors
+to draw in. See [MSX2](#msx2) and [Color on the Atari](#color-on-the-atari).
 
 <a id="pf_draw"></a>
 
@@ -516,6 +519,7 @@ not tested on the Apple II and C64, which share the Atari's code.
 | `pf_from_intl_charset` | as `pf_from_charset` (Atari) | – |
 | `pf_from_full_charset` | – | DE = buffer, HL = characters (MSX) |
 | `pf_draw` | `pf_x`, `pf_y`, `pf_str` = text | DE = x, BC = y, HL = text |
+| `pf_set_colors` | A = text * 16 + background (Atari, `PF_COLOR`) | A = text * 16 + background (MSX2); in SCREEN 8, see `propfont.inc` |
 | `pf_set_mode` | A = mode | A = mode |
 | `pf_set_clip` | the `pf_clip_` variables | the `pf_clip_` variables |
 | `pf_text_width` | `pf_str` = text; returns A (low), X (high) | HL = text; returns HL |
@@ -579,53 +583,59 @@ See `demos/atari/hello.c` for C and `demos/atari/demo.s` for assembly.
   the ROM's at $E000.
 - For other line lengths than 40 bytes, up to 48, call `pf_set_stride` after
   `pf_init`.
-- It also draws in [other graphics modes](#other-graphics-modes), such as GRAPHICS 15 in color.
+- For GRAPHICS 15 and 7, there is a [version in color](#color-on-the-atari). GRAPHICS 6 and 14
+  [work too](#graphics-6-and-14).
 - Uses 90 bytes of zero page, about 2.7K of code and tables, and about 4.5K of
   BSS, most of it shift tables. There are versions with [fewer tables](#less-memory).
 
-### Other graphics modes
+### Color on the Atari
 
-![GRAPHICS 15: the same line in three colors, wrapped text, text over an orange band and an inverted line](docs/images/demo-atari-color.png)
+![GRAPHICS 15 in color: the same line in three colors, text on colored backgrounds, bold and underlined text, wrapped text in a panel, transparent text over an orange band and an inverted line](docs/images/demo-atari-color.png)
 
+    make TARGET=atari-color      # build/propfont-atari-color.lib
     make colordemo               # build/color.xex, in GRAPHICS 15
+    make test-color              # random drawings in sim65
 
-The library draws bits, 8 to a byte, so it also works in some of the Atari's other bitmap modes:
+    cl65 -t atari -D PF_COLOR -I src/cc65 ... program.c build/propfont-atari-color.lib
 
-| GRAPHICS | Pixels | Colors | Bits a pixel | `pf_set_stride` | Clip rectangle |
-|---|---|---|---|---|---|
-| 8 | 320x192 | 1 | 1 | – | – |
-| 6 | 160x96 | 2 | 1 | 20 | 0, 0, 160, 96 |
-| 14 | 160x192 | 2 | 1 | 20 | 0, 0, 160, 192 |
-| 7 | 160x96 | 4 | 2 | – | 0, 0, 320, 96 |
-| 15 | 160x192 | 4 | 2 | – | – |
-
-These are the modes without a text window (add 16). Call `pf_set_stride` and `pf_set_clip` after
-`pf_init`; – means that `pf_init`'s setting is right. In GRAPHICS 6 and 14, nothing else changes.
-
-GRAPHICS 7 and 15 need a font whose pixels are 2 bits wide, all in one color. `tools/pfstretch.py`
-makes it from an ordinary one:
-
-    python3 tools/pfstretch.py 2 1 font.pf font1.pf     # 2 bits a pixel, color 1
+GRAPHICS 15 (160x192) and 7 (160x96) have 4 colors, and their own library, with the same functions
+and one more. It draws any font, in any two of the colors. Define `PF_COLOR` before including
+`propfont.h`, or with `-D`:
 
 ```c
 _graphics(15 + 16);
 pf_init((void *)PEEKW(88));
-pf_set_font(font1);
-pf_draw(20 * 2, 50, "Color 1, from pixel 20");
+pf_set_font(font);
+pf_set_colors(1, 0);                /* text, background */
+pf_draw(20, 50, "Color 1, from pixel 20");
 ```
 
-- **x is in bits:** multiply pixels by 2. This goes for `pf_draw`, the left and right of
-  `pf_set_clip`, and the width of a box. At other places the colors come out wrong. `pf_text_width`
-  returns bits too.
-- **Each color needs its own font.** Switch with `pf_set_font`.
-- **PF_COPY** draws on color 0. **PF_INVERT** flips every bit: in a font of color 1, the
-  text is color 2 on color 3, and in one of color 3 it is color 0 on color 3.
-- **PF_OR and PF_ERASE** set and clear bits, so other colors under the text mix with it: color 1 over
-  color 2 makes 3. For any color over any other, first draw with a font of color 3 in
-  PF_ERASE, then in PF_OR with the color you want.
-- **Text styles** work in single bits, so bold, italic, outlined and dim text gets wrong colors.
-- **Wide letters take more of a font.** All the fonts in `fonts/x11` up to 12 pixels still fit whole. For
-  bigger ones, keep some of the characters with `--chars`. See [`tools/README.md`](tools/README.md#pfstretchpy).
+- `pf_init` sets color 1 on 0. `pf_set_colors` takes about 1.7 ms.
+- PF_OR leaves the pixels around the text as they are, PF_ERASE draws the text in the background's
+  color, and PF_XOR changes each of the two colors into the other. Other colors change too, but come back
+  when you draw the same again.
+- In GRAPHICS 7, call `pf_set_clip(0, 0, 160, 96)` after `pf_init`.
+- Pixels are twice as wide as in GRAPHICS 8, so narrow fonts look best. Small italics are hard to read.
+- It takes 1.4K more code and 1K more BSS than the GRAPHICS 8 library, and 3 more bytes of zero
+  page. There are versions with [fewer shift tables](#less-memory), `propfont-atari-color-2k.lib` and `-0k.lib`.
+- In [MADS](#mad-assembler-mads), write `PF_COLOR = 1` before the `icl`. `pf_set_colors` takes the text's color * 16 +
+  the background's in A.
+
+Cycles a character, for the same 9-row font as [below](#less-memory):
+
+| PF_COPY | PF_INVERT | PF_OR, PF_ERASE | PF_XOR |
+|---|---|---|---|
+| 503 | 524 | 648 | 637 |
+
+### GRAPHICS 6 and 14
+
+These have 2 colors, 160 pixels to a line, and use the ordinary library. After `pf_init`, tell it
+the size of the screen:
+
+```c
+pf_set_stride(20);
+pf_set_clip(0, 0, 160, 192);        /* GRAPHICS 6: 96 lines */
+```
 
 ### Less memory
 
@@ -708,6 +718,7 @@ and the comments at the top of each file.
 - Uses about 2.5K for the code and 4.2K for tables and variables, which go right after the code (up
   to 255 bytes more, to align them). Define `PF_BSS` to put them elsewhere, best at a page
   boundary. With all the files, it is 4.3K and 4.8K. For [less](#less-memory), define `PF_TABLES`.
+- For GRAPHICS 15 and 7, define `PF_COLOR`: see [Color on the Atari](#color-on-the-atari).
 - Everything but the `pf_` and `PF_` names is in `.local` blocks, out of the way of your labels.
 
 `demos/mads/hello.asm` is the program above, and `demos/mads/wrap.asm` has wrapped and styled text:
@@ -1227,12 +1238,7 @@ The library above also works in a CoCo 3's PMODE 4. For the GIME's own modes the
 | 320x192, 16 colors | 2 | 160 | 4 | 1280 |
 
 - With more than 1 bit a pixel, x is in bits, and the font needs pixels as wide as that, all in
-  one color. `tools/pfstretch.py` makes one for each color, before `pfcol.py`. The rest is as in the
-  Atari's [color modes](#other-graphics-modes):
-
-      python3 tools/pfstretch.py 2 1 font.pf font1.pf     # 2 bits a pixel, color 1
-      python3 tools/pfcol.py font1.pf font1.pfc
-
+  one color.
 - Text styles work in bits, so in more than 2 colors bold, italic and outlined text gets wrong ones.
 - The program sets the mode and the palette, and maps the screen into the 6809's 64K with the MMU
   while it draws: 16K for 80 bytes a line, 32K for 160. See `demos/coco/demo3.c`. If BASIC's code

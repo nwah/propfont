@@ -8,6 +8,11 @@ SCRATCH     = 48                ; longest line in bytes
 .macro FIRST_COLUMN             ; a column is its own offset from dst
 .endmacro
 .macro COLUMN_OFFSET
+.ifdef PF_COLOR                 ; 2 bytes a column
+        tya
+        asl a
+        tay
+.endif
 .endmacro
 
 .macro NEXT_LINE                ; yy + 1, and pf_ptr = its address. Keeps X.
@@ -32,7 +37,12 @@ stride: .res 1
 ; Build the tables from page X on.
 setup:  lda #40
         sta stride
+.ifdef PF_COLOR
+        jsr build_tables
+        jmp color_setup
+.else
         jmp build_tables
+.endif
 
 pf_set_stride:
         sta stride

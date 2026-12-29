@@ -46,6 +46,7 @@ jobs:
           make test-wrap
           make test-tables
           make test-sdcc
+          make test-color
 
       - uses: actions/upload-artifact@v7
         with:

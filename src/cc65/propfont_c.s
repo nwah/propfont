@@ -9,6 +9,9 @@
 .export   _pf_set_stride
 _pf_set_stride = pf_set_stride
 .endif
+.ifdef PF_COLOR
+.export   _pf_set_colors
+.endif
 
 .code
 _pf_init:
@@ -56,3 +59,16 @@ _pf_text_width:
         sta pf_str
         stx pf_str+1
         jmp pf_text_width
+
+.ifdef PF_COLOR
+_pf_set_colors:
+        and #3
+        sta pf_ptr
+        jsr popa
+        asl a
+        asl a
+        asl a
+        asl a
+        ora pf_ptr
+        jmp pf_set_colors
+.endif

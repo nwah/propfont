@@ -77,7 +77,11 @@ emask:  .res 1
 rclip:  .res 1                 ; last column of the clip rectangle
 yy:     .res 2
 pieces: .res 1                 ; glyph columns in the font: count + extra pieces
+.ifdef PF_COLOR
+saved:  .res 2*ROWS
+.else
 saved:  .res ROWS
+.endif
 scratch: .res SCRATCH           ; clipped rows are drawn here
 .if TABLE_PAGES
 tables: .res TABLE_PAGES*256+255 ; used from the first page boundary
@@ -248,7 +252,11 @@ pf_set_mode:
         ENTRY towide, fllo, flhi
         ENTRY toedge, fllo, flhi
         ENTRY toplain, fllo, flhi
+.ifdef PF_COLOR
+        jmp set_tint
+.else
         rts
+.endif
 
 ; ---------------------------------------------------------------- measure
 
@@ -530,6 +538,9 @@ m_mask: eor #ALL
         beq m_none
 .endif
         sta keep
+.ifdef PF_COLOR
+        jsr set_edges
+.endif
         COLUMN_OFFSET
 tosave = *
         jsr $FFFF
@@ -622,6 +633,10 @@ empty:
 .endif
         sta cur+(i)
 .endmacro
+.ifdef PF_COLOR
+.include "../atari/color.inc"
+.code
+.else
 .macro ROW_SAVE i
         lda (dst+2*(i)),y
         sta saved+(i)
@@ -658,6 +673,7 @@ empty:
         and (dst+2*(i)),y
         sta (dst+2*(i)),y
 .endmacro
+.endif
 
 .macro UNROLL code
         .repeat ROWS, i
@@ -675,6 +691,7 @@ S_CROSS   = 17
 S_INSIDE  = 12
 S_CROSS   = 20
 .endif
+.ifndef PF_COLOR
 S_SAVE    = 5
 S_RESTORE = 11
 S_OR      = 6
@@ -682,6 +699,7 @@ S_COPY    = 4
 S_INVERT  = 6
 S_XOR     = 6
 S_ERASE   = 8
+.endif
 
 inside: UNROLL ROW_INSIDE
         .assert * - inside = ROWS*S_INSIDE, error
@@ -708,9 +726,14 @@ f_inv:  UNROLL ROW_INVERT
 f_xor:  UNROLL ROW_XOR
         .assert * - f_xor = ROWS*S_XOR, error
         rts
+.ifdef PF_COLOR
+f_era   = f_or
+S_ERASE = S_OR
+.else
 f_era:  UNROLL ROW_ERASE
         .assert * - f_era = ROWS*S_ERASE, error
         rts
+.endif
 
 .rodata
 .macro LOW base, size           ; address of rows 0-15 in unrolled code
