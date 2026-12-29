@@ -1,75 +1,27 @@
-; Runs the drawings in cases.bin (see run_screen5.py); the emulator stops at case_done.
+; Runs the drawings in cases.bin in SCREEN 5, 6, 7 or 8 (-DPF_SCREEN5 to 8, see run_msx2.py);
+; the emulator fills VRAM at fill_here and stops at case_done.
     INCLUDE "propfont.inc"
 IFDEF STYLED
     INCLUDE "pf_style.inc"
 ENDIF
-    PUBLIC PF_WORK, case_done, all_done, results
+    PUBLIC PF_WORK, fill_here, case_done, all_done, results
     defc PF_WORK = $A000
+IFDEF PF_SCREEN5
+    defc SCREEN_MODE = 5
+ENDIF
+IFDEF PF_SCREEN6
+    defc SCREEN_MODE = 6
+ENDIF
+IFDEF PF_SCREEN7
+    defc SCREEN_MODE = 7
+ENDIF
+IFDEF PF_SCREEN8
+    defc SCREEN_MODE = 8
+ENDIF
 start:
-    ld a,5
+    ld a,SCREEN_MODE
     call $005F                      ; CHGMOD
-; All four pages: address HL of bank E has pixels n and n+1,
-; n = l*2 + h*5 + (l>>7)*3 + (e>>2)*7
-    ld e,0                          ; register 14
-fill_bank:
-    di
-    ld a,e
-    out ($99),a
-    ld a,$80+14
-    out ($99),a
-    xor a
-    out ($99),a
-    ld a,$40
-    out ($99),a
-    ei
-    ld a,e                          ; H = the address's high byte
-    and 3
-    rrca
-    rrca
-    ld h,a
-    ld l,0
-fill:
-    ld a,h
-    add a,a
-    add a,a
-    add a,h
-    add a,l
-    add a,l
-    bit 7,l
-    jr z,fill_even
-    add a,3
-fill_even:
-    bit 2,e
-    jr z,fill_low
-    add a,7
-fill_low:
-    ld c,a
-    inc a
-    and $0F
-    ld b,a
-    ld a,c
-    rlca
-    rlca
-    rlca
-    rlca
-    and $F0
-    or b
-    out ($98),a
-    inc hl
-    ld a,h
-    and $3F
-    or l
-    jr nz,fill
-    inc e
-    ld a,e
-    cp 8
-    jr nz,fill_bank
-    di
-    xor a
-    out ($99),a
-    ld a,$80+14
-    out ($99),a
-    ei
+fill_here:                          ; all 128K, different on each page
     ld a,($6003)                    ; the page
     ld l,a
     ld h,0
@@ -81,14 +33,14 @@ fill_low:
     ld hl,$6004
 case:
     push bc
-    ld a,(hl)                       ; flags: 1 pf_set_screen, 2 keep the settings
-    inc hl
+    ld a,(hl)                       ; flags: 1 pf_set_screen, 2 keep the settings,
+    inc hl                          ; 4 keep pf_init's colors
     ld (flags),a
     ld e,(hl)                       ; the page
     inc hl
     bit 1,a
     jr z,settings
-    ld bc,9                         ; mode, style, colors, clip
+    ld bc,10                        ; mode, style, colors, clip
     add hl,bc
     jr screen
 settings:
@@ -97,11 +49,20 @@ settings:
     inc hl
     ld c,(hl)                       ; style
     inc hl
-    ld a,(hl)                       ; colors
+    ld e,(hl)                       ; colors: the byte and 0, or in SCREEN 8
+    inc hl                          ; the background's and the text's
+    ld d,(hl)
     inc hl
     push hl
     push bc
+    ld a,(flags)
+    and 4
+    jr nz,colors_done
+IFNDEF PF_SCREEN8
+    ld a,e
+ENDIF
     call pf_set_colors
+colors_done:
     pop bc
 IFDEF STYLED
     ld a,c

@@ -2,8 +2,8 @@
 """Test the libraries that tools/sdcclib.py converts for SDCC, built from src/z88dk here:
 that linked with sdldz80 they are byte for byte what z88dk-z80asm makes of the sources; and
 that through the C API, called by sdcc_driver.c, they draw, wrap and make fonts as the models
-say, on the Spectrum in z88dk-ticks and on the MSX in openMSX. The SCREEN 5 library of the
-MSX2 draws text and boxes there too, in all colors and pages.
+say, on the Spectrum in z88dk-ticks and on the MSX in openMSX. The SCREEN 5, 6, 7 and 8
+libraries of the MSX2 draw text and boxes there too, in all colors and pages.
 Usage: run_sdcc.py [--tables=K] [seed]   (--tables: PF_TABLES, 4, 2 or 0)"""
 import glob
 import os
@@ -18,7 +18,7 @@ ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, 'tools')]
 import run                      # TABLES, SEED, out
 import run_msx                  # make_batch(), emulate(), check()
-import run_screen5 as screen5   # make_batch(), model(), check()
+import run_msx2 as msx2         # make_batch(), model(), check()
 import run_zx                   # check()
 ARGV = sys.argv[:]
 import run_wrap                 # make_batch(), check(), check_boxes(); it edits sys.argv
@@ -26,15 +26,16 @@ sys.argv[:] = ARGV
 
 OUT = os.path.join(run.out, 'sdcc')
 SOURCES = sorted(glob.glob(ROOT + '/src/z88dk/p*.asm'))
-TARGETS = dict(msx=['__MSX__'], zx=['__SPECTRUM__'], screen5=['__MSX__', 'PF_SCREEN5'])
+TARGETS = dict(msx=['__MSX__'], zx=['__SPECTRUM__'],
+               **{f'screen{n}': ['__MSX__', f'PF_SCREEN{n}'] for n in msx2.SCREENS})
 ORG, CASES, RAM = 0x5B00, 0xA800, 0x8000            # the program in z88dk-ticks
 ROM, MSX_CASES, MSX_RAM, MSX_STACK = 0x4000, 0x6000, 0xC000, 0xF380
-SCREEN5_RAM = 0x8000            # its work RAM is 2K more
+BITMAP_RAM = 0x8000             # the MSX2's screens need up to 2K more work RAM
 RAM_AREAS = '_INITIALIZED', '_DATA', '_BSEG', '_BSS', '_HEAP'
 PLAIN_BATCHES, STYLED_BATCHES, MSX_PLAIN, MSX_STYLED = 6, 4, 4, 2
 WRAP_BATCHES, BOX_BATCHES = 3, 2
-# run_screen5's batches: pages 0-3 and two that change pages
-SCREEN5_PLAIN, SCREEN5_STYLED, SCREEN5_BOXES = (0, 8, 10, 12, 14, 15), (0, 3, 4, 6, 7), 3
+# run_msx2's batches: all pages, two that change pages, one that starts in pf_init's colors
+BITMAP_PLAIN, BITMAP_STYLED, BITMAP_BOXES = (1, 8, 10, 12, 14, 15), (0, 3, 4, 6, 7), 3
 BOXES, BOX_SIZE, NEWLINE = 20, 128, 10      # pf_draw_box's lines have up to 127 characters
 run_msx.BIOS_END = ROM          # count the driver's own VRAM accesses too
 
@@ -138,16 +139,16 @@ def identical(target, lib):
 
 def program(target, mode, lib):
     """Compile and link sdcc_driver.c; return the program and the addresses of its symbols.
-    It starts at ORG, for z88dk-ticks, unless mode is MSX or the target is screen5: then it is
-    a cartridge's."""
-    cartridge = mode == 'MSX' or target == 'screen5'
+    It starts at ORG, for z88dk-ticks, unless mode is MSX or the target is an MSX2 screen: then
+    it is a cartridge's."""
+    cartridge = mode == 'MSX' or target.startswith('screen')
     work = os.path.join(OUT, target, mode.lower())
     os.makedirs(work, exist_ok=True)
     cases = MSX_CASES if cartridge else CASES
     command('sdasz80', '-plosgff', '-o', 'crt0.rel', HERE + '/sdcc_crt0.s', cwd=work)
     command('sdcc', '-mz80', *defines(target), f'-D{mode}', f'-DCASES=0x{cases:04X}',
             f'-I{ROOT}/src/z88dk', '-c', HERE + '/sdcc_driver.c', '-o', 'driver.rel', cwd=work)
-    msx_ram = SCREEN5_RAM if target == 'screen5' else MSX_RAM
+    msx_ram = BITMAP_RAM if target.startswith('screen') else MSX_RAM
     start, ram, stack = (ROM + 16, msx_ram, MSX_STACK) if cartridge else (ORG, RAM, 0xFFF0)
     sdcc = subprocess.run(['sdcc', '-mz80', '--print-search-dirs'], capture_output=True,
                           text=True, check=True).stdout
@@ -194,86 +195,105 @@ def cartridge(built, data, name, results='measured', length=2):
         target.write(image.ljust(0x4000, b'\xff'))
     labels = {label: symbols['_' + label] for label in ('case_done', 'all_done')}
     labels['measured'] = symbols['_' + results]
-    if not name.startswith('screen5'):
+    if not name.startswith('screen'):
         return run_msx.emulate(work, labels)
-    with screen5.screen5():
-        return run_msx.emulate(work, dict(labels, results=labels['measured'], length=length))
+    with open(work + '/fill.bin', 'wb') as target:
+        target.write(msx2.initial())
+    labels.update(results=labels['measured'], length=length, fill_here=symbols['_fill_here'])
+    with msx2.setup(int(name[6])):
+        return run_msx.emulate(work, labels)
 
 
-# Boxes in SCREEN 5: run_wrap's lines, drawn as run_screen5's model draws them
+# Boxes on the MSX2's screens: run_wrap's lines, drawn as run_msx2's model draws them
 
-def random_boxes(font, rnd):
-    """[(page, colors, box)], box as run_wrap's: (mode, x, y, width, height, spacing, style,
-    text). Most are across line 128, where register 14 changes, or reach below line 192."""
+run_wrap.WIDTH['wide'], run_wrap.NEWLINE['wide'] = 512, NEWLINE
+
+
+def random_boxes(screen, font, rnd):
+    """[(page, colour bytes, box)], box as run_wrap's: (mode, x, y, width, height, spacing,
+    style, text). Most are across a line where register 14 changes, or reach the bottom; many
+    are over the right edge, and on the 512 pixel screens in the right half."""
+    wide, bank = msx2.SCREENS[screen].width, msx2.SCREENS[screen].bank
     cases = []
     for index in range(BOXES):
-        mode, x, _, width, height, spacing, style, text = run_wrap.random_box('zx', font, 300)
-        if index % 4 < 2:       # across line 128
-            y, height = 128 - rnd.randrange(1, 48), rnd.randrange(60, 120)
+        mode, x, _, width, height, spacing, style, text = run_wrap.random_box(
+            'wide' if wide == 512 else 'zx', font, 300)
+        if index % 4 < 2:       # across a bank's line
+            y = rnd.choice(range(bank, 212, bank)) - rnd.randrange(1, 48)
+            height = rnd.randrange(60, 120)
         elif index % 4 == 2:    # to the bottom of the screen, or past it
             y = rnd.randrange(150, 200)
             height = rnd.randrange(max(0, 200 - y), 256)
         else:
             y = rnd.randrange(-30, 212)
-        cases.append((rnd.randrange(4), rnd.randrange(256),
+        if index % 5 == 1:      # over the right edge
+            x, width = wide - rnd.randrange(20, 120), 200
+        elif index % 5 == 2:    # up to it, exactly
+            width = rnd.randrange(60, wide // 2 + 1)
+            x = wide - width
+        elif index % 5 == 3 and wide == 512:    # the whole width, or across x = 256
+            x = rnd.choice([0, rnd.randrange(150, 250)])
+            width = 512 - x
+        pair = rnd.randrange(256), rnd.randrange(256) if screen == 8 else 0
+        cases.append((rnd.randrange(msx2.SCREENS[screen].pages), pair,
                       (mode, x, y, width, height, spacing, style, text)))
     return cases
 
 
-def draw_box(font, page, colors, box, screen):
-    """Draw a box into screen; return (offset of the rest or DONE, lines drawn)"""
+def draw_box(screen, font, page, pair, box, vram):
+    """Draw a box into vram; return (offset of the rest or DONE, lines drawn)"""
     mode, x, y, width, height, spacing, style, text = box
     style = 0 if style & run_wrap.PLAIN else style & 63
     start, left, drawn = 0, height, 0
     for rest, line in run_wrap.model(font, text, BOX_SIZE, width, style, NEWLINE)[:-1]:
         if left < font['h']:
             return start, drawn
-        screen5.model((mode | style << 3, 0, screen5.W, 0, screen5.H, x, y, line,
-                       colors, page), font, screen)
+        msx2.model(screen, (mode | style << 3, 0, msx2.SCREENS[screen].width, 0, msx2.H, x, y,
+                            line, pair, page), font, vram)
         step = spacing or font['h']
         y, left, drawn, start = y + step, max(0, left - step), drawn + 1, rest
     return run_wrap.DONE, drawn
 
 
-def make_boxes(batch):
+def make_boxes(screen, batch):
     """A font, cases.bin and the boxes"""
     rnd = run_wrap.rnd
-    rnd.seed(run.SEED * 1000 + 700 + batch)
+    rnd.seed(run.SEED * 1000 + 700 + batch + 100000 * screen)
     height = run.styled_heights(batch, 1)[0]
     font = run.font(height, rnd.choice([1, 32]), rnd.choice([40, 96, 191]), bool(batch & 1))
     data = run_wrap.columns(bytes(run.font_bytes(font)))
-    cases = random_boxes(font, rnd)
-    records = [bytes([page, colors]) + run_wrap.box_bytes(box) for page, colors, box in cases]
+    cases = random_boxes(screen, font, rnd)
+    records = [bytes([page, *pair]) + run_wrap.box_bytes(box) for page, pair, box in cases]
     while 3 + len(data) + sum(map(len, records)) > run_msx.MOST:
         records.pop()
         cases.pop()
     return font, run_wrap.binary(records, data, MSX_CASES), cases
 
 
-def check_boxes(font, cases, dumps):
+def check_boxes(screen, font, cases, dumps):
     """Return [(case number, what is wrong)]. Carries on from the actual VRAM."""
-    vram = screen5.VRAM
-    size = vram + 4
-    screen, bad = screen5.initial(), []
-    for index, (page, colors, box) in enumerate(cases):
+    size = msx2.VRAM + 4
+    vram, bad = msx2.initial(), []
+    for index, (page, pair, box) in enumerate(cases):
         got = dumps[index * size:(index + 1) * size]
         if len(got) != size:
             bad.append((index, 'no dump'))
             continue
-        rest, drawn = draw_box(font, page, colors, box, screen)
+        rest, drawn = draw_box(screen, font, page, pair, box, vram)
         what = []
-        if got[:vram] != screen:
-            what.append(screen5.pixels(got[:vram], screen))
-            screen = bytearray(got[:vram])
-        if got[vram]:
-            what.append(f'register 14 is {got[vram]}')
-        ours = int.from_bytes(got[vram + 1:vram + 3], 'little'), got[vram + 3]
+        if got[:msx2.VRAM] != vram:
+            what.append(msx2.pixels(screen, got[:msx2.VRAM], vram))
+            vram = bytearray(got[:msx2.VRAM])
+        if got[msx2.VRAM]:
+            what.append(f'register 14 is {got[msx2.VRAM]}')
+        ours = int.from_bytes(got[msx2.VRAM + 1:msx2.VRAM + 3], 'little'), got[msx2.VRAM + 3]
         if ours != (rest, drawn):
             what.append(f'rest {ours[0]} and {ours[1]} lines, want {rest} and {drawn}')
         if what:
             mode, x, y, width, height, spacing, style, text = box
+            fg, bg = msx2.colors(screen, pair)
             bad.append((index, f'mode {mode} x {x} y {y} width {width} height {height} spacing '
-                        f'{spacing} style byte {style} color ${colors:02X} page {page}, '
+                        f'{spacing} style byte {style} color {fg} on {bg} page {page}, '
                         f'{len(text)} characters: {"; ".join(what)}'))
     return bad
 
@@ -283,11 +303,12 @@ def job(arguments):
     group, batch, built = arguments
     machine, kind = group
     fast, done, lines = 0, True, []
-    if machine == 'screen5':
+    screen = int(machine[6:]) if machine.startswith('screen') else 0
+    if screen:
         if kind == 'box':
-            font, data, cases = make_boxes(batch)
+            font, data, cases = make_boxes(screen, batch)
         else:
-            font, _, cases, data = screen5.make_batch(batch, kind == 'styled')
+            font, _, cases, data = msx2.make_batch(screen, batch, kind == 'styled')
     elif kind in ('wrap', 'box'):
         box = kind == 'box'
         font, data, cases = run_wrap.make_batch('zx', batch, run.SEED, box)
@@ -297,12 +318,12 @@ def job(arguments):
         font, _, cases, data = run_msx.make_batch(batch, base, most, kind == 'styled')
     name = f'{machine}-{kind}{batch}'
     try:
-        if machine == 'screen5':
+        if screen:
             box = kind == 'box'
             dumps, fast, where, done = cartridge(built, data, name,
                                                  *(('results', 3) if box else ()))
-            bad = (check_boxes(font, cases, dumps) if box else
-                   screen5.check(cases, font, dumps, registers=False))
+            bad = (check_boxes(screen, font, cases, dumps) if box else
+                   msx2.check(screen, cases, font, dumps, registers=False))
         elif kind in ('wrap', 'box'):
             output = ticks(built, run_wrap.binary(records, data, CASES), name)
             bad = (run_wrap.check_boxes if box else run_wrap.check)('zx', font, cases, output)
@@ -361,11 +382,12 @@ def main():
     if emulator:
         msx = program('msx', 'MSX', libraries['msx'])
         groups += [(('msx', 'random'), MSX_PLAIN, msx), (('msx', 'styled'), MSX_STYLED, msx)]
-        drawing = program('screen5', 'MSX', libraries['screen5'])
-        groups += [(('screen5', 'random'), SCREEN5_PLAIN, drawing),
-                   (('screen5', 'styled'), SCREEN5_STYLED, drawing),
-                   (('screen5', 'box'), SCREEN5_BOXES,
-                    program('screen5', 'BOX', libraries['screen5']))]
+        for target in (f'screen{n}' for n in msx2.SCREENS):
+            drawing = program(target, 'MSX', libraries[target])
+            groups += [((target, 'random'), BITMAP_PLAIN, drawing),
+                       ((target, 'styled'), BITMAP_STYLED, drawing),
+                       ((target, 'box'), BITMAP_BOXES,
+                        program(target, 'BOX', libraries[target]))]
     jobs = [(group, batch, built) for group, batches, built in groups
             for batch in (range(batches) if isinstance(batches, int) else batches)]
     jobs.sort(key=lambda item: item[0][0] == 'zx')          # the slowest first
