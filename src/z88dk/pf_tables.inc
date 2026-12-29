@@ -1,0 +1,10 @@
+; How many K of shift tables the library has, for more speed or more memory: assemble all
+; of it with -DPF_TABLES=2 or 0, or neither.
+;   4  page 2n is byte >> n, page 2n+1 is byte << (8-n), what is left for the next strip
+;   2  page n is byte rotated right n times, which has both parts: masks take them apart
+;   0  none: code rotates the byte
+IFNDEF PF_TABLES
+    defc PF_TABLES = 4
+ENDIF
+    ASSERT PF_TABLES == 4 || PF_TABLES == 2 || PF_TABLES == 0
+    defc TABLE_PAGES = PF_TABLES*4

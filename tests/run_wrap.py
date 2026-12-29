@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Wrap random texts with pf_wrap and pf_wrap_styled and compare every line with a plain
 model; draw boxes of them with pf_draw_box and pf_draw_box_styled and compare the screen; then
-time wrapping on the Atari. Usage: run_wrap.py [--mads] [seed] [target ...]
+time wrapping on the Atari. Usage: run_wrap.py [--mads] [--tables=K]
+[seed] [target ...]   (--tables: PF_TABLES on the Atari, C64,
+Spectrum and CoCo: 4, 2 or 0; the CoCo has only all or 0)
 The targets are atari, apple2, c64, zx and coco; all but coco (it needs XRoar) by default.
 Boxes are drawn on atari, zx and coco. With --mads, only the atari version for MADS."""
 import os
@@ -11,9 +13,10 @@ import subprocess
 import sys
 from multiprocessing import Pool
 
-MADS = ['--mads'] if '--mads' in sys.argv else []
-ARGUMENTS = [argument for argument in sys.argv[1:] if argument not in MADS]
-sys.argv[1:] = MADS             # run.py takes its seed from there, and knows no targets
+OPTIONS = [argument for argument in sys.argv[1:]   # for run.py too
+           if argument == '--mads' or argument.startswith('--tables=')]
+ARGUMENTS = [argument for argument in sys.argv[1:] if argument not in OPTIONS]
+sys.argv[1:] = OPTIONS          # run.py takes its seed from there, and knows no targets
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -288,6 +291,8 @@ def build_6502(target, records, data, name, box=False, *defines):
     with open(work + '/cases.inc', 'w') as target_file:
         target_file.write('\n'.join(source) + '\n')
     macro = dict(atari='__ATARI__', apple2='__APPLE2__', c64='__C64__')[target]
+    if target != 'apple2':
+        defines += ('PF_TABLES=' + run.TABLES,)
     defines = (macro + '=1',) + (('BOX=1',) if box else ()) + defines
     options = [option for define in defines for option in ('--asm-define', define)]
     sources = [HERE + '/wrap_driver.s']
@@ -308,6 +313,7 @@ def build_zx(box):
     sources = [HERE + '/wrap_driver.asm']
     sources += [f'{ROOT}/{source}' for source in core_sources('zx', box)]
     subprocess.run(['z88dk-z80asm', '-b', '-m', f'-r=0x{run_zx.ORG:04X}', '-D__SPECTRUM__',
+                    '-DPF_TABLES=' + run.TABLES,
                     *(['-DBOX'] if box else []), f'-I{ROOT}/src/z88dk', '-O.', '-o=app.bin']
                    + sources, cwd=work, check=True)
     with open(work + '/app.bin', 'rb') as source:
@@ -322,7 +328,7 @@ def build_coco(box):
     """As run_coco.assemble(), with this driver; return the program.
     Paths are relative to ROOT, the only directory the defoogi container sees."""
     tool = [] if shutil.which('lwasm') else ['defoogi']
-    directory = 'build/tests/' + ('box-coco' if box else 'wrap-coco')
+    directory = os.path.relpath(OUT, ROOT) + ('/box-coco' if box else '/wrap-coco')
 
     def build(*command):
         subprocess.run(tool + list(command), cwd=ROOT, check=True)
@@ -334,7 +340,7 @@ def build_coco(box):
     for source in ['tests/coco_wrap_driver.asm'] + core_sources('coco', box):
         objects.append(f'{directory}/{os.path.splitext(os.path.basename(source))[0]}.o')
         build('lwasm', '--format=obj', '--pragma=forwardrefmax', '-Isrc/cmoc',
-              *(['-DBOX=1'] if box else []), '-o', objects[-1], source)
+              *(['-DBOX=1'] if box else []), *run_coco.TABLES, '-o', objects[-1], source)
     with open(f'{ROOT}/{directory}/test.link', 'w') as target:
         target.write(run_coco.LINK_SCRIPT)
     build('lwlink', '--format=decb', f'--script={directory}/test.link',
@@ -548,7 +554,7 @@ def main():
     unknown = [target for target in arguments if target not in TARGETS]
     if unknown:
         sys.exit(f"unknown target {unknown[0]}; there are {', '.join(TARGETS)}")
-    targets = ['atari'] if MADS else arguments or list(TARGETS[:-1])
+    targets = ['atari'] if '--mads' in OPTIONS else arguments or list(TARGETS[:-1])
     good = True
     for target in targets:
         good = test(target, seed) and good

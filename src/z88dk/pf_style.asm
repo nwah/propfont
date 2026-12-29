@@ -12,6 +12,7 @@
 
     INCLUDE "propfont.inc"
     INCLUDE "pf_style.inc"
+    INCLUDE "pf_tables.inc"
     EXTERN PF_WORK
     EXTERN pf_i_height, pf_i_first1, pf_i_first2, pf_i_first3
     EXTERN pf_i_count1, pf_i_count3, pf_i_count4
@@ -25,8 +26,9 @@
 
 ; As in propfont.asm, which leaves the last page of its work RAM free from $30
     defc TAB     = PF_WORK/256
-    defc GT      = TAB+16
-    defc PART    = PF_WORK+$1340    ; the unfinished column; 16 bytes each
+    defc GT      = TAB+TABLE_PAGES
+    defc LAST    = PF_WORK+TABLE_PAGES*256+$300
+    defc PART    = LAST+$40    ; the unfinished column; 16 bytes each
     defc OUTC    = PART+16          ; a full one
     defc SMEAR   = PART+32
     defc SLIP    = PART+48
@@ -43,6 +45,47 @@
     defc TO_MID  = $E2-MIDDLE
     defc COLUMNS = 16
     defc DOTS    = $55              ; the underline, at odd screen positions; dim starts with them
+
+IF PF_TABLES != 4
+    EXTERN pf_i_startmask
+IF PF_TABLES == 2
+MACRO TURN_L                        ; A = pixels, H = table page -> L = A rotated
+    ld l,a
+    ld l,(hl)
+ENDM
+ELSE
+    EXTERN pf_i_rotate, pf_i_turn
+MACRO TURN_L                        ; A = pixels -> L = A rotated
+    call pf_i_rotate
+    ld l,a
+ENDM
+ENDIF
+
+; A = shift: get ready for TURN_L -> A = the mask of the part for the next column.
+; Keeps BC and DE.
+set_turn:
+    push af
+    ld hl,pf_i_startmask
+    add a,l
+    ld l,a
+    jr nc,st_same
+    inc h
+st_same:
+    ld a,(hl)
+    cpl
+    ld l,a
+    pop af
+IF PF_TABLES == 2
+    add a,TAB
+    ld h,a
+ELSE
+    push hl
+    call pf_i_turn
+    pop hl
+ENDIF
+    ld a,l
+    ret
+ENDIF
 
 pf_set_style:
     ld (style),a
@@ -277,9 +320,15 @@ advance:
 shift:
     ld a,0
     ld c,a
+IF PF_TABLES == 4
     add a,a
     add a,TAB
     ld h,a
+ELSE
+    call set_turn
+    ld (fi_rest1+1),a
+    ld (fi_rest2+1),a
+ENDIF
     ld a,c
     add a,b
 part1:
@@ -290,9 +339,15 @@ part1:
 in_row:                             ; the glyph ends in this column
     ld a,(de)
     inc de
+IF PF_TABLES == 4
     ld l,a
     ld a,(bc)
     or (hl)
+ELSE
+    TURN_L
+    ld a,(bc)
+    or l
+ENDIF
     ld (bc),a
     inc c
     dec ixl
@@ -321,6 +376,7 @@ part2:
 fi_row:
     ld a,(de)
     inc de
+IF PF_TABLES == 4
     ld l,a
     ld a,(bc)
     or (hl)
@@ -331,6 +387,21 @@ fi_row:
     ld a,(hl)
     ld (bc),a
     dec h
+ELSE
+    TURN_L
+    ld a,(bc)
+    xor l                           ; only the pixels already there come from PART
+fi_rest1:
+    and 0
+    xor l
+    set 4,c
+    ld (bc),a
+    res 4,c
+    ld a,l
+fi_rest2:
+    and 0
+    ld (bc),a
+ENDIF
     inc c
     dec ixl
     jr nz,fi_row
@@ -451,7 +522,7 @@ pc_edge:
     ld a,(lead)
     or a
     jr z,pc_lines
-    ld ix,PF_WORK+$1300+MIDDLE
+    ld ix,LAST+MIDDLE
     ld a,(pf_i_height)
     ld b,a
 pc_shape:                           ; the shape, 1 pixel to the right
@@ -464,7 +535,7 @@ pc_shape:                           ; the shape, 1 pixel to the right
     ld (ix+TO_EDGE1),c
     inc ix
     djnz pc_shape
-    ld ix,PF_WORK+$1300+MIDDLE
+    ld ix,LAST+MIDDLE
     ld a,(pf_i_height)
     ld b,a
 pc_around:
@@ -567,9 +638,16 @@ column:
     add hl,de
     ex de,hl
     pop bc
+IF PF_TABLES == 4
     ld h,TAB
+ELSE
+    xor a
+    ld (pc_shift+1),a
+    call pc_turn
+ENDIF
 pc_row:                             ; upwards. BC = row in OUTC, DE = in STRIP
     ld a,(bc)
+IF PF_TABLES == 4
     ld l,a
     set 5,c                         ; in SLIP
     ld a,(bc)
@@ -579,14 +657,36 @@ pc_row:                             ; upwards. BC = row in OUTC, DE = in STRIP
     ld a,(hl)
     ld (bc),a
     dec h
+ELSE
+    TURN_L
+    set 5,c                         ; in SLIP
+    ld a,(bc)
+    xor l
+pc_rest1:
+    and 0
+    xor l
+    ld (de),a
+    ld a,l
+pc_rest2:
+    and 0
+    ld (bc),a
+ENDIF
     res 5,c
     dec c
     dec de
     dec ixh
     jr nz,pc_same
     ld ixh,3
+IF PF_TABLES == 4
     inc h
     inc h
+ELSE
+pc_shift:
+    ld a,0
+    inc a
+    ld (pc_shift+1),a
+    call pc_turn
+ENDIF
 pc_same:
     dec ixl
     jr nz,pc_row
@@ -596,6 +696,14 @@ pc_same:
     cp COLUMNS
     ret c
     jr flush
+
+IF PF_TABLES != 4
+pc_turn:                            ; A = shift of the rows to come
+    call set_turn
+    ld (pc_rest1+1),a
+    ld (pc_rest2+1),a
+    ret
+ENDIF
 
 first_band:                         ; B = style -> A = rows from the last one up to where
     ld a,b                          ; italics move over by a pixel; 0 is 256

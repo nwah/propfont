@@ -4,6 +4,9 @@
 # only that library, as build/propfont-$(TARGET).lib (libpropfont-coco.a for coco). Its header is propfont.h in src/cc65,
 # src/z88dk or src/cmoc. The version for MADS in src/mads is source to include, with nothing to
 # build but its demos.
+# All but the apple2 and coco libraries come with fewer shift tables, for less memory and speed:
+# propfont-atari-2k.lib has half of them, and propfont-atari-0k.lib none. The coco has only
+# libpropfont-coco-0k.a.
 BUILD   = build
 TARGETS = atari apple2 c64
 ZTARGETS = msx zx adam
@@ -12,11 +15,14 @@ A2      = $(BUILD)/apple2
 A2LIB   = $(BUILD)/propfont-apple2.lib
 C64     = $(BUILD)/c64
 C64LIB  = $(BUILD)/propfont-c64.lib
+SMALL   = $(foreach target,atari c64,$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
+ZSMALL  = $(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
 CORE    = src/cc65
 ZCORE   = src/z88dk
 COCO    = $(BUILD)/coco
 # The name that cmoc -l looks for
 COCOLIB = $(BUILD)/libpropfont-coco.a
+COCOSMALL = $(BUILD)/libpropfont-coco-0k.a
 CCORE   = src/cmoc
 # The assembler for the MADS version, if it is not on PATH: make madsdemo MADS=path/to/mads
 MADS    = mads
@@ -31,48 +37,62 @@ $(error TARGET must be one of: $(TARGETS) $(ZTARGETS) coco)
 endif
 all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
 else
-all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(A2LIB) $(C64LIB)
+all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(A2LIB) $(C64LIB) $(SMALL)
 ifneq ($(shell command -v z88dk-z80asm),)
-all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib)
+all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib) $(ZSMALL)
 endif
 ifneq ($(shell command -v lwasm),)
-all: $(COCOLIB)
+all: $(COCOLIB) $(COCOSMALL)
 endif
 ifneq ($(shell command -v "$(MADS)"),)
 all: madsdemo
 endif
 endif
 
-# A library is the shared core and the target's own pf_*.s
+# A library is the shared core and the target's own pf_*.s. $(call library,target,name,options)
 define library
-$(BUILD)/$(1)/%.o: $(CORE)/%.s $(wildcard $(CORE)/*.inc) src/$(1)/screen.inc
+$(BUILD)/$(2)/%.o: $(CORE)/%.s $(wildcard $(CORE)/*.inc) src/$(1)/screen.inc
 	@mkdir -p $$(@D)
-	ca65 -t $(1) -I $(CORE) -o $$@ $$<
-$(BUILD)/$(1)/%.o: src/$(1)/%.s $(wildcard $(CORE)/*.inc)
+	ca65 -t $(1) $(3) -I $(CORE) -o $$@ $$<
+$(BUILD)/$(2)/%.o: src/$(1)/%.s $(wildcard $(CORE)/*.inc)
 	@mkdir -p $$(@D)
-	ca65 -t $(1) -I $(CORE) -o $$@ $$<
-$(BUILD)/propfont-$(1).lib: $(patsubst %.s,$(BUILD)/$(1)/%.o,$(notdir $(wildcard src/$(1)/pf_*.s $(CORE)/*.s)))
+	ca65 -t $(1) $(3) -I $(CORE) -o $$@ $$<
+$(BUILD)/propfont-$(2).lib: $(patsubst %.s,$(BUILD)/$(2)/%.o,$(notdir $(wildcard src/$(1)/pf_*.s $(CORE)/*.s)))
 	rm -f $$@
 	ar65 a $$@ $$^
 endef
-$(foreach target,$(TARGETS),$(eval $(call library,$(target))))
+$(foreach target,$(TARGETS),$(eval $(call library,$(target),$(target))))
+$(foreach target,atari c64,$(foreach tables,2 0,$(eval $(call library,$(target),$(target)-$(tables)k,-D PF_TABLES=$(tables)))))
 
 # The z88dk ones, with the names that zcc defines for the targets
 MACHINE_msx = __MSX__
 MACHINE_zx  = __SPECTRUM__
 MACHINE_adam = __ADAM__
-$(ZTARGETS:%=$(BUILD)/propfont-%.lib): $(BUILD)/propfont-%.lib: $(wildcard $(ZCORE)/p*.asm) $(ZCORE)/propfont.inc $(ZCORE)/pf_style.inc $(ZCORE)/pf_wrap.inc $(ZCORE)/screen2.inc src/%/screen.inc
-	@mkdir -p $(BUILD)/$*
-	z88dk-z80asm -x=$@ -O=$(BUILD)/$* -D$(MACHINE_$*) -I$(ZCORE) $(filter %.asm,$^)
+ZSOURCES = $(wildcard $(ZCORE)/p*.asm)
+ZINCLUDES = $(wildcard $(ZCORE)/*.inc)
+# $(call zlibrary,target,name,options)
+define zlibrary
+$(BUILD)/propfont-$(2).lib: $(ZSOURCES) $(ZINCLUDES) src/$(1)/screen.inc
+	@mkdir -p $(BUILD)/$(2)
+	z88dk-z80asm -x=$$@ -O=$(BUILD)/$(2) -D$(MACHINE_$(1)) $(3) -I$(ZCORE) $(ZSOURCES)
+endef
+$(foreach target,$(ZTARGETS),$(eval $(call zlibrary,$(target),$(target))))
+$(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(eval $(call zlibrary,$(target),$(target)-$(tables)k,-DPF_TABLES=$(tables)))))
 
-$(COCO)/%.o: $(CCORE)/%.asm $(CCORE)/propfont.inc $(CCORE)/pf_style.inc $(CCORE)/pf_wrap.inc
-	@mkdir -p $(COCO)
-	$(DEFOOGI) lwasm --format=obj --pragma=forwardrefmax -I$(CCORE) -o $@ $<
-$(COCOLIB): $(addprefix $(COCO)/,propfont.o propfont_c.o pf_style.o pf_style_c.o \
+COCOOBJECTS = propfont.o propfont_c.o pf_style.o pf_style_c.o \
   pf_wrap.o pf_wrap_c.o pf_wrap_styled.o pf_wrap_styled_c.o \
-  pf_box.o pf_box_c.o pf_box_styled.o pf_box_styled_c.o)
-	rm -f $@
-	$(DEFOOGI) lwar -c $@ $^
+  pf_box.o pf_box_c.o pf_box_styled.o pf_box_styled_c.o
+# $(call cocolibrary,directory,library,options)
+define cocolibrary
+$(1)/%.o: $(CCORE)/%.asm $(CCORE)/propfont.inc $(CCORE)/pf_style.inc $(CCORE)/pf_wrap.inc
+	@mkdir -p $(1)
+	$(DEFOOGI) lwasm --format=obj --pragma=forwardrefmax $(3) -I$(CCORE) -o $$@ $$<
+$(2): $(addprefix $(1)/,$(COCOOBJECTS))
+	rm -f $$@
+	$(DEFOOGI) lwar -c $$@ $$^
+endef
+$(eval $(call cocolibrary,$(COCO),$(COCOLIB)))
+$(eval $(call cocolibrary,$(BUILD)/coco-0k,$(COCOSMALL),-DPF_TABLES=0))
 
 $(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
 	ca65 -t atari -I $(CORE) -o $(BUILD)/demo.o demos/atari/demo.s
@@ -229,6 +249,15 @@ version:
 test:
 	python3 tests/run.py
 
+# With fewer shift tables, the machines that need no emulator
+test-tables:
+	python3 tests/run.py --tables=2
+	python3 tests/run.py --tables=0
+	python3 tests/run_c64.py --tables=2
+	python3 tests/run_c64.py --tables=0
+	python3 tests/run_zx.py --tables=2
+	python3 tests/run_zx.py --tables=0
+
 test-mads:
 	MADS="$(MADS)" python3 tests/run.py --mads
 	MADS="$(MADS)" python3 tests/run_wrap.py --mads
@@ -254,8 +283,12 @@ test-wrap:
 test-coco:
 	python3 tests/run_coco.py
 
+# Without the shift tables. Not at the same time as test-coco: XRoar needs to run alone
+test-coco-tables:
+	python3 tests/run_coco.py --tables=0
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx \
+.PHONY: all version test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx \
         test-wrap test-coco clean

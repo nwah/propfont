@@ -2,7 +2,8 @@
 """Draw random strings with the MSX (SCREEN 2) library in openMSX and compare all
 of VRAM with a plain model after every drawing; and check the fonts made from 8x8
 characters, in z88dk-ticks. Then drawings of the styled text of pf_style.
-Usage: run_msx.py [--styled] [seed]   (--styled: only the styled drawings)"""
+Usage: run_msx.py [--styled] [--tables=K] [seed]
+(--styled: only the styled drawings; --tables: PF_TABLES, 4, 2 or 0)"""
 import os, random, re, subprocess, sys
 from multiprocessing import Pool
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
@@ -11,7 +12,7 @@ import run                      # font(), font_bytes(); run.rnd is our generator
 from pfcol import columns
 rnd, SEED = run.rnd, run.SEED
 
-out = os.path.join(root, 'build', 'tests')
+out = run.out
 OPENMSX = '/Applications/openMSX.app/Contents/MacOS/openmsx'
 DRIVER, LIB = here + '/msx_driver.asm', root + '/src/z88dk/propfont.asm'
 ROM = root + '/demos/msx/rom.asm'
@@ -118,7 +119,8 @@ def assemble(d, data, styling=False):
     open(d + '/cases.bin', 'wb').write(data)
     asm = lambda *a: subprocess.run(['z88dk-z80asm', '-b', '-O.', *a], cwd=d, check=True)
     extra = ['-DSTYLED', STYLE_LIB] if styling else []
-    asm('-m', '-r=0xD400', '-D__MSX__', f'-I{root}/src/z88dk', '-o=app.bin', DRIVER, LIB, *extra)
+    asm('-m', '-r=0xD400', '-D__MSX__', '-DPF_TABLES=' + run.TABLES, f'-I{root}/src/z88dk',
+        '-o=app.bin', DRIVER, LIB, *extra)
     asm('-r=0x4000', '-DCASES', '-I.', '-o=test.rom', ROM)
     rom = open(d + '/test.rom', 'rb').read()
     if len(rom) != 0x4000 or rom[BASE - 0x4000:][:len(data)] != data:

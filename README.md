@@ -513,7 +513,7 @@ On the CoCo, see [its section](#coco). The Atari's routines are the same in cc65
 
 ### Version
 
-This is version 0.2.3. The API may still change before 1.0. Each header has it as
+This is version 0.3.0. The API may still change before 1.0. Each header has it as
 `PF_VERSION_MAJOR`, `PF_VERSION_MINOR` and `PF_VERSION_PATCH`, and in C also as the
 string `PF_VERSION`. `make version` prints it, and checks that the headers agree.
 
@@ -561,7 +561,43 @@ See `demos/atari/hello.c` for C and `demos/atari/demo.s` for assembly.
 - For other line lengths than 40 bytes, up to 48, call `pf_set_stride` after
   `pf_init`.
 - Uses 90 bytes of zero page, about 2.7K of code and tables, and about 4.5K of
-  BSS, most of it shift tables.
+  BSS, most of it shift tables. There are versions with [fewer tables](#less-memory).
+
+### Less memory
+
+The shift tables take 4K. On all but the Apple II and CoCo there are also versions with half of them,
+and with none. The [CoCo](#coco-without-tables) has one with none. Link another library, and nothing else changes:
+
+| Library | Shift tables | Memory saved | Cycles a character | |
+|---|---|---|---|---|
+| `propfont-atari.lib` | 4K | – | 388 | |
+| `propfont-atari-2k.lib` | 2K | 2.0K | 422 | 9% slower |
+| `propfont-atari-0k.lib` | none | 4.1K | 601 | 55% slower |
+
+These are for PF_COPY and the 9-row font of `make test`. With 2K, a table has each byte rotated, and
+masks take the two halves apart. With none, code rotates it, and skips a glyph's empty rows. That
+test font has few of those: with seven converted fonts, no tables was 26-38% slower.
+
+On the Z80, for the same font on the Spectrum:
+
+| Library | Shift tables | Work RAM | T-states a character | |
+|---|---|---|---|---|
+| `propfont-zx.lib` | 4K | 5K | 997 | |
+| `propfont-zx-2k.lib` | 2K | 3K | 1,131 | 13% slower |
+| `propfont-zx-0k.lib` | none | 1K | 1,536 | 54% slower |
+
+The other machines' are named the same way: `c64`, `msx` and `adam` in place of `atari` or `zx`. A
+program that defines `PF_WORK` needs only that much room there. In MADS, define `PF_TABLES` as 2 or 0
+before the `icl`. The Apple II's tables are already small, at 1.75K.
+
+<a id="coco-without-tables"></a>
+The CoCo's are 1.75K too, and only for glyphs that end inside a screen byte: the rest are shifted with
+`MUL`. `libpropfont-coco-0k.a` uses that for all of them, and is just 3-6% slower: 403 cycles a
+character instead of 387, for the same font. Link it with `-lpropfont-coco-0k`.
+
+    make TARGET=atari                      # only the usual library
+    make build/propfont-atari-2k.lib       # only this one; make builds them all
+    make test-tables                       # the tests, on the versions with fewer tables
 
 ### Mad-Assembler (MADS)
 
@@ -607,7 +643,7 @@ and the comments at the top of each file.
 - Uses 86 bytes of zero page, $80-$D5. For another place, define `PF_ZP` before the `icl`.
 - Uses about 2.5K for the code and 4.2K for tables and variables, which go right after the code (up
   to 255 bytes more, to align them). Define `PF_BSS` to put them elsewhere, best at a page
-  boundary. With all the files, it is 4.3K and 4.8K.
+  boundary. With all the files, it is 4.3K and 4.8K. For [less](#less-memory), define `PF_TABLES`.
 - Everything but the `pf_` and `PF_` names is in `.local` blocks, out of the way of your labels.
 
 `demos/mads/hello.asm` is the program above, and `demos/mads/wrap.asm` has wrapped and styled text:
@@ -754,7 +790,8 @@ It draws in the VIC-II's bitmap mode, 320x200. The interface is the Atari's, wit
   lowercase in the same order. It has the graphics characters too, so `_` and `|` work, but
   ``\ ` { } ~`` come out as the graphics that the C64 has at their codes, and `^` as an
   up arrow. The ROM is read with interrupts off, for one character at a time.
-- Uses 90 bytes of zero page, about 2.9K of code and tables, and 4.7K of BSS. cc65 gives C
+- Uses 90 bytes of zero page, about 2.9K of code and tables, and 4.7K of BSS, or
+  [less](#less-memory). cc65 gives C
   programs only 26 bytes of zero page: `propfont.cfg` adds $1C-$8F, which are BASIC's, so
   don't return to BASIC.
 - `propfont.cfg` ends the program at $8C00, for colors there and the bitmap at $A000. For
@@ -820,7 +857,8 @@ MSX and Spectrum with sccz80 or zsdcc). From assembly, see `src/z88dk/propfont.i
 - `pf_init` takes the screen's address, `PF_SCREEN`. There is no `pf_line` or
   `pf_set_stride`.
 - Uses about 2K of RAM for the code, plus 5K for tables. The library reserves the
-  5K (up to 255 bytes more, to align it) unless you define `PF_WORK`.
+  5K (up to 255 bytes more, to align it) unless you define `PF_WORK`. There are versions
+  with [fewer tables](#less-memory).
 - Attributes and colors are left alone.
 
 ### MSX
@@ -979,7 +1017,8 @@ pf_draw(8, 8, "Hello");
 - There is no `pf_from_charset`: the CoCo 1 and 2 have no characters in ROM that a program
   can read. There is no `pf_set_stride` either, and the CoCo 3's own graphics modes are not
   supported.
-- Uses about 3.5K for the code, and 2.3K of RAM for tables and variables.
+- Uses about 3.5K for the code, and 2.3K of RAM for tables and variables, or 1.75K less
+  [without the tables](#coco-without-tables).
 - The code has absolute addresses, so don't load the program with an offset (`LOADM"X",n`).
 - From assembly, include `src/cmoc/propfont.inc` and assemble with
   `lwasm --format=obj`. Parameters are in registers: for `pf_draw`, D = x, Y = y and

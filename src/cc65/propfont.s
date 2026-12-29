@@ -16,6 +16,9 @@
 .include "propfont.inc"
 
 ROWS = PF_MAX_HEIGHT
+.ifndef PF_TABLES
+PF_TABLES = 4                   ; K of shift tables: 4, 2 or 0. See pixels8.inc
+.endif
 
 .zeropage
 pf_ptr: .res 2
@@ -26,7 +29,7 @@ dst:    .res 2*ROWS            ; screen line of each row
 cur:    .res ROWS
 out:    .res ROWS
 now:    .res 2                 ; tables for the current shift: this screen byte's part
-later:  .res 2                 ; and the next one's
+later:  .res 2                 ; and the next one's. With fewer tables, both masks
 shift:  .res 1
 nshift: .res 1
 col:    .res 1
@@ -37,6 +40,12 @@ keep:   .res 1
 piece:  .res 1                 ; next piece of a wide glyph
 tmp:    .res 2
 
+.if PF_TABLES <> 4
+.export pf_i_set_shift = style_shift
+.if PF_TABLES = 0
+.export pf_i_rotate = rotate
+.endif
+.endif
 ; What the optional pf_style.s and pf_wrap.s need to know. They keep nothing in zero page.
 .exportzp pf_zp_free = dst, pf_zp_now = now, pf_zp_later = later
 .export pf_i_first = first, pf_i_count = count, pf_i_pieces = pieces, pf_i_height = height
@@ -70,7 +79,9 @@ yy:     .res 2
 pieces: .res 1                 ; glyph columns in the font: count + extra pieces
 saved:  .res ROWS
 scratch: .res SCRATCH           ; clipped rows are drawn here
+.if TABLE_PAGES
 tables: .res TABLE_PAGES*256+255 ; used from the first page boundary
+.endif
 
 .code
 
@@ -78,8 +89,10 @@ tables: .res TABLE_PAGES*256+255 ; used from the first page boundary
 
 pf_init:
         jsr pf_set_screen
+.if TABLE_PAGES
         ldx #>(tables+255)
         stx page
+.endif
         jsr setup
 
         lda #ROWS
@@ -398,8 +411,6 @@ dr_clear:
 advance:
         lda nshift
         sta shift
-        clc
-        adc page
         SET_SHIFT
 next:   ldy sidx
         lda (pf_str),y
@@ -566,20 +577,49 @@ ln_set:   sta dst+1,x
         bne ln_row
 ln_end:   rts
 
+.if PF_TABLES <> 4
+style_shift:                    ; for pf_style.s: A = shift. Keeps X
+        SET_SHIFT
+        rts
+.endif
+
 ; ---------------------------------------------------------------- unrolled rows
 
-.macro ROW_INSIDE i             ; add the glyph's row to the unfinished byte
+; With fewer tables, the byte is rotated. In a glyph that ends in this byte the part for
+; the next one is empty, so only ROW_CROSS needs the masks.
+.if PF_TABLES
+.macro TURNED i                 ; A = the glyph's row, shifted or rotated
         ldy $FFFF,x             ; the font's row, set by pf_set_font
         lda (now),y
+.endmacro
+.else
+.macro TURNED i
+        .local empty
+        lda $FFFF,x
+        beq empty               ; many are
+        jsr rotate
+empty:
+.endmacro
+.endif
+.macro ROW_INSIDE i             ; add the glyph's row to the unfinished byte
+        TURNED i
         ora cur+(i)
         sta cur+(i)
 .endmacro
 .macro ROW_CROSS i              ; complete the byte, start the next one
-        ldy $FFFF,x
-        lda (now),y
+        TURNED i
+.if PF_TABLES = 4
         ora cur+(i)
         sta out+(i)
         lda (later),y
+.else
+        tay
+        and later
+        ora cur+(i)
+        sta out+(i)
+        tya
+        and later+1
+.endif
         sta cur+(i)
 .endmacro
 .macro ROW_SAVE i
@@ -625,8 +665,16 @@ ln_end:   rts
         .endrepeat
 .endmacro
 
-S_INSIDE  = 9                   ; bytes a row
+.if PF_TABLES = 4                ; bytes a row
+S_INSIDE  = 9
 S_CROSS   = 13
+.elseif PF_TABLES = 2
+S_INSIDE  = 9
+S_CROSS   = 17
+.else
+S_INSIDE  = 12
+S_CROSS   = 20
+.endif
 S_SAVE    = 5
 S_RESTORE = 11
 S_OR      = 6

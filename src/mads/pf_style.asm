@@ -37,6 +37,32 @@ slant   = ptr+5
 now     = pf.now
 later   = pf.later
 
+; Y = a byte of pixels -> A = its part for this column, or for the next. Keep X and Y.
+        .macro THIS_PART
+        .if PF_TABLES=0
+        tya
+        jsr pf.rotate
+        .else
+        lda (now),y
+        .endif
+        .if PF_TABLES<>4
+        and later
+        .endif
+        .endm
+        .macro NEXT_PART
+        .if PF_TABLES=4
+        lda (later),y
+        .else
+        .if PF_TABLES=0
+        tya
+        jsr pf.rotate
+        .else
+        lda (now),y
+        .endif
+        and later+1
+        .endif
+        .endm
+
 style   .byte PF_PLAIN
 
         .def :pf_set_style = *
@@ -143,11 +169,11 @@ gs_done rts
 row     ldy glyph
         lda (ptr),y
         tay
-        lda (now),y
+        THIS_PART
         ora part,x
         .if :1 = 1
         sta out,x
-        lda (later),y
+        NEXT_PART
         .endif
         sta part,x
         lda ptr
@@ -375,6 +401,7 @@ take_part
         rts
 
 ; A = shift, 0 to 7 -> now, later = its tables
+        .if PF_TABLES=4
 set_shift
         clc
         adc #>pf.tables
@@ -382,6 +409,9 @@ set_shift
         adc #8
         sta later+1
         rts
+        .else
+set_shift = pf.style_shift
+        .endif
 
 ; Style out[] and put it in strip[]. A = its pixels that are inside the text.
 ; Carry set: the rest is right of the clip rectangle.
@@ -395,11 +425,16 @@ put_column
         lda bold
         beq pc_edge
 @       ldy out,x
+        .if PF_TABLES=4
         tya
         ora (now),y
+        .else
+        THIS_PART
+        ora out,x
+        .endif
         ora smear,x
         sta out,x
-        lda (later),y
+        NEXT_PART
         sta smear,x
         dex
         bpl @-
@@ -407,16 +442,16 @@ pc_edge lda lead
         beq pc_lines
         ldx last
 @       ldy out,x               ; the shape, 1 pixel to the right
-        lda (now),y
+        THIS_PART
         ora edge1,x
         sta mid,x
-        lda (later),y
+        NEXT_PART
         sta edge1,x
         dex
         bpl @-
         ldx last
 @       ldy mid,x               ; the pixels right of it
-        lda (now),y
+        THIS_PART
         ora edge2,x
         ora out,x               ; left,
         ora mid-1,x             ; below and above,
@@ -424,7 +459,7 @@ pc_edge lda lead
         ora mid,x               ; and without its own
         eor mid,x
         sta out,x
-        lda (later),y
+        NEXT_PART
         sta edge2,x
         dex
         bpl @-
@@ -492,9 +527,9 @@ pc_store
 pc_shift
         jsr set_shift
 pc_row  ldy out,x
-        lda (later),y
+        NEXT_PART
         pha
-        lda (now),y
+        THIS_PART
         ora slip,x
         ldy at
         sta strip,y

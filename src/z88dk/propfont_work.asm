@@ -1,6 +1,7 @@
 ; The library's work RAM, for programs that don't define PF_WORK themselves.
+    INCLUDE "pf_tables.inc"
     PUBLIC PF_WORK
     SECTION bss_user
 buffer:
-    defs 5*1024+255
+    defs (TABLE_PAGES+4)*256+255
     defc PF_WORK = (buffer+255)/256*256

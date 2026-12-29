@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draw random strings with the C64 (bitmap mode) library in sim65 and compare every pixel
 with a plain model; then test pf_from_charset and time typical text. Then drawings and timings
-of the styled text of pf_style. Usage: run_c64.py [--styled] [seed]   (--styled: only that part)"""
+of the styled text of pf_style. Usage: run_c64.py [--styled] [--tables=K] [seed]
+(--styled: only that part; --tables: PF_TABLES, 4, 2 or 0)"""
 import os
 import re
 import subprocess
@@ -12,10 +13,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SOURCE = os.path.join(ROOT, 'src', 'cc65')
 TARGET = os.path.join(ROOT, 'src', 'c64')
-OUT = os.path.join(ROOT, 'build', 'tests')
 sys.path[:0] = [HERE, os.path.join(ROOT, 'tools')]
 import run                      # font(), font_bytes(); run.rnd is our generator
 from pfpet import PETSCII, petscii
+
+OUT = run.out
 
 WIDTH, HEIGHT, SIZE = 320, 200, 0x2000      # the bitmap is 8000 of SIZE bytes
 BATCHES, CASES = 12, 24
@@ -74,7 +76,7 @@ def converted_font(height, wide):
 
 
 def assemble(work, sources, *defines):
-    options = [option for define in ('__C64__=1',) + defines
+    options = [option for define in ('__C64__=1', 'PF_TABLES=' + run.TABLES) + defines
                for option in ('--asm-define', define)]
     subprocess.run(['cl65', '-t', 'sim6502', '-o', work + '/test',
                     '--asm-include-dir', work, '--asm-include-dir', SOURCE, '--obj-path', work]
