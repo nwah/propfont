@@ -1,4 +1,4 @@
-/* propfont's text styles (z88dk): an optional module, which the linker leaves out of
+/* propfont's text styles (z88dk and SDCC): an optional module, which the linker leaves out of
    programs that don't use it. */
 #ifndef PF_STYLE_H
 #define PF_STYLE_H

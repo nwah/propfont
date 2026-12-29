@@ -1,6 +1,6 @@
-/* propfont: fast proportional text for 256x192 Z80 machines (z88dk)
+/* propfont: fast proportional text for 256x192 Z80 machines (z88dk and SDCC)
    For the MSX's SCREEN 2, the ZX Spectrum and the Coleco Adam: zcc +msx, +zx or
-   +coleco -subtype=adam says which. */
+   +coleco -subtype=adam says which. With SDCC, use -D__MSX__ or -D__SPECTRUM__. */
 #ifndef PROPFONT_H
 #define PROPFONT_H
 
@@ -14,7 +14,7 @@
 #elif defined(__SPECTRUM__)
 #define PF_SCREEN  ((void *)0x4000)     /* or 0xC000, for a 128's second screen */
 #else
-#error "propfont: no support for this target (use zcc +msx, +zx or +coleco -subtype=adam)"
+#error "propfont: no support for this target (use zcc +msx, +zx or +coleco -subtype=adam, or sdcc -D__MSX__ or -D__SPECTRUM__)"
 #endif
 #define PF_SCREEN_WIDTH   256
 #define PF_SCREEN_HEIGHT  192

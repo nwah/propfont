@@ -1,4 +1,4 @@
-/* propfont's word wrap (z88dk): an optional module, which the linker leaves out of programs
+/* propfont's word wrap (z88dk and SDCC): an optional module, which the linker leaves out of programs
    that don't use it. */
 #ifndef PF_WRAP_H
 #define PF_WRAP_H

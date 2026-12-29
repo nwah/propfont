@@ -7,6 +7,8 @@
 # All but the apple2 and coco libraries come with fewer shift tables, for less memory and speed:
 # propfont-atari-2k.lib has half of them, and propfont-atari-0k.lib none. The coco has only
 # libpropfont-coco-0k.a.
+# For SDCC there are propfont-sdcc-msx.lib and propfont-sdcc-zx.lib (TARGET=sdcc-msx, sdcc-zx), made
+# from z88dk's libraries, so they need z88dk to build but not to use.
 BUILD   = build
 TARGETS = atari apple2 c64
 ZTARGETS = msx zx adam
@@ -19,6 +21,8 @@ SMALL   = $(foreach target,atari c64,$(foreach tables,2 0,$(BUILD)/propfont-$(ta
 ZSMALL  = $(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
 CORE    = src/cc65
 ZCORE   = src/z88dk
+SDCCTARGETS = msx zx
+SDCCLIBS = $(foreach target,$(SDCCTARGETS),$(BUILD)/propfont-sdcc-$(target).lib $(foreach tables,2 0,$(BUILD)/propfont-sdcc-$(target)-$(tables)k.lib))
 COCO    = $(BUILD)/coco
 # The name that cmoc -l looks for
 COCOLIB = $(BUILD)/libpropfont-coco.a
@@ -32,14 +36,17 @@ DEFOOGI = defoogi
 endif
 
 ifdef TARGET
-ifeq ($(filter $(TARGET),$(TARGETS) $(ZTARGETS) coco),)
-$(error TARGET must be one of: $(TARGETS) $(ZTARGETS) coco)
+ifeq ($(filter $(TARGET),$(TARGETS) $(ZTARGETS) $(SDCCTARGETS:%=sdcc-%) coco),)
+$(error TARGET must be one of: $(TARGETS) $(ZTARGETS) $(SDCCTARGETS:%=sdcc-%) coco)
 endif
 all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
 else
 all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(A2LIB) $(C64LIB) $(SMALL)
 ifneq ($(shell command -v z88dk-z80asm),)
 all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib) $(ZSMALL)
+ifneq ($(shell command -v sdasz80),)
+all: $(SDCCLIBS)
+endif
 endif
 ifneq ($(shell command -v lwasm),)
 all: $(COCOLIB) $(COCOSMALL)
@@ -78,6 +85,10 @@ $(BUILD)/propfont-$(2).lib: $(ZSOURCES) $(ZINCLUDES) src/$(1)/screen.inc
 endef
 $(foreach target,$(ZTARGETS),$(eval $(call zlibrary,$(target),$(target))))
 $(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(eval $(call zlibrary,$(target),$(target)-$(tables)k,-DPF_TABLES=$(tables)))))
+
+# The same code for SDCC
+$(SDCCLIBS): $(BUILD)/propfont-sdcc-%.lib: $(BUILD)/propfont-%.lib tools/sdcclib.py
+	python3 tools/sdcclib.py $< $@ $(BUILD)/sdcc-$*
 
 COCOOBJECTS = propfont.o propfont_c.o pf_style.o pf_style_c.o \
   pf_wrap.o pf_wrap_c.o pf_wrap_styled.o pf_wrap_styled_c.o \
@@ -195,6 +206,15 @@ msxintldemo: $(BUILD)/propfont-msx.lib
 	z88dk-z80asm -b -r=0x4000 -I$(BUILD)/msxintl -O=$(BUILD)/msxintl -o=demo.rom demos/msx/rom.asm
 	cp $(BUILD)/msxintl/demo.rom $(BUILD)/fontdemo-msx-$(CHARSET).rom
 
+# A cartridge made with SDCC, from the ROM's characters
+sdccdemo: $(BUILD)/propfont-sdcc-msx.lib
+	@mkdir -p $(BUILD)/sdccdemo
+	sdasz80 -o $(BUILD)/sdccdemo/crt0.rel demos/sdcc/crt0.s
+	sdcc -mz80 -D__MSX__ -I$(ZCORE) -c -o $(BUILD)/sdccdemo/hello.rel demos/sdcc/hello.c
+	sdcc -mz80 --no-std-crt0 --code-loc 0x4000 --data-loc 0xC000 -o $(BUILD)/sdccdemo/hello.ihx \
+	  $(BUILD)/sdccdemo/crt0.rel $(BUILD)/sdccdemo/hello.rel $<
+	sdobjcopy -I ihex -O binary --gap-fill 0xFF --pad-to 0x8000 $(BUILD)/sdccdemo/hello.ihx $(BUILD)/hello-sdcc.rom
+
 # A tape
 zxdemo: $(BUILD)/propfont-zx.lib
 	$(call zdemo,zx,0x8000)
@@ -277,6 +297,9 @@ test-adam:
 test-zx:
 	python3 tests/run_zx.py
 
+test-sdcc:
+	python3 tests/run_sdcc.py
+
 test-wrap:
 	python3 tests/run_wrap.py
 
@@ -290,5 +313,5 @@ test-coco-tables:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx \
+.PHONY: all version test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc \
         test-wrap test-coco clean

@@ -16,8 +16,8 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens.
 | [Atari 8-bit](#atari-8-bit) | GRAPHICS 8 (ANTIC F), 320x192 | cc65, [MADS](#mad-assembler-mads) | 2,820 |
 | [Apple II](#apple-ii) | hi-res, 280x192 | cc65 | 2,400 |
 | [Commodore 64](#commodore-64) | bitmap mode, 320x200 | cc65 | 2,330 |
-| [MSX](#msx) | SCREEN 2, 256x192 | z88dk | 2,750 |
-| [ZX Spectrum](#zx-spectrum) | 256x192 | z88dk | 3,010 |
+| [MSX](#msx) | SCREEN 2, 256x192 | z88dk, [SDCC](#sdcc) | 2,750 |
+| [ZX Spectrum](#zx-spectrum) | 256x192 | z88dk, [SDCC](#sdcc) | 3,010 |
 | [Coleco Adam](#coleco-adam) | graphics mode 2, 256x192 | z88dk | 2,730 |
 | [CoCo](#coco) | PMODE 4, 256x192 | cmoc | 2,080 |
 
@@ -29,10 +29,10 @@ an Adam and an NTSC CoCo 2 at 0.89 MHz.
 ## Build
 
     make                 # every library, and the Atari's demo.xex, hello.xex, intl.xex and styles.xex
-    make TARGET=atari    # only build/propfont-atari.lib (or apple2, c64, msx, zx, adam, coco)
+    make TARGET=atari    # only build/propfont-atari.lib (or apple2, c64, msx, zx, adam, coco, sdcc-msx, sdcc-zx)
 
 Needs cc65 on `PATH` for the Atari, Apple II and C64, and z88dk for the MSX, ZX
-Spectrum and Adam (skipped without it). The CoCo needs cmoc and lwtools: `make` skips it
+Spectrum and Adam (skipped without it). The libraries for [SDCC](#sdcc) need both z88dk and SDCC. The CoCo needs cmoc and lwtools: `make` skips it
 if they are not on `PATH`, but `make TARGET=coco` also finds them in the
 [defoogi](https://github.com/FozzTexx/defoogi) container. The tests and font tools also need Python 3. Each
 machine has a demo that takes your font (8-12 rows, ASCII), and a test that
@@ -875,6 +875,53 @@ It draws in SCREEN 2, on any MSX. PF_COPY and PF_INVERT write straight to the VD
 about 2,600 characters a second for a wider 11-row font (8,000 on a turboR's R800,
 which the demo switches on). The other modes read the screen first and run at about
 half that speed.
+
+### SDCC
+
+    make TARGET=sdcc-msx         # build/propfont-sdcc-msx.lib, or sdcc-zx for the Spectrum
+    make sdccdemo                # build/hello-sdcc.rom, an MSX cartridge
+    make test-sdcc               # random drawings from C, on both machines
+
+    sdcc -mz80 -D__MSX__ -Isrc/z88dk ... program.rel build/propfont-sdcc-msx.lib
+
+These are for SDCC on its own, and for libraries that use it, such as [MSXgl](#msxgl). (z88dk's
+own version of SDCC, `zcc -compiler=sdcc`, takes z88dk's libraries above.) They are the same code,
+converted by `tools/sdcclib.py`, with the same headers: define `__MSX__` or `__SPECTRUM__`. It takes
+z88dk to build them, but not to use them. Tested with SDCC 4.6.0.
+
+- **Cartridges** need nothing special. The library's code is in the area `_INITIALIZED`, which
+  startup code copies to RAM, as it does for variables. If you write your own, it has to do that:
+  see `demos/sdcc/crt0.s`.
+- **RAM:** about 2K for the code and 5.4K for tables and buffers, and the code takes 2K of ROM too. For less, link
+  the library with [fewer tables](#less-memory), such as `propfont-sdcc-msx-0k.lib`.
+- **To place the tables yourself**, define `pf_work`: 5K at a multiple of 256, as in
+  `__at(0xC800) unsigned char pf_work[5120];` (3K with the `-2k` library, 1K with `-0k`).
+- **Fonts:** in an `.s` file, `_font::` and then `.incbin "font.pfc"`.
+
+#### MSXgl
+
+In `project_config.js`, add the library's path:
+
+```js
+AddLibs = [ "path/to/propfont-sdcc-msx.lib" ];
+```
+
+In the program, define `__MSX__` before including `propfont.h`. MSXgl's `VDP_SetMode` doesn't
+prepare SCREEN 2 for drawing by pixels, so do that first:
+
+```c
+VDP_SetMode(VDP_MODE_SCREEN2);
+VDP_FillVRAM_16K(0x00, 0x0000, 0x1800);     /* clear the patterns */
+for (u16 i = 0; i < 768; ++i)               /* each cell its own pattern */
+    VDP_Poke_16K((u8)i, 0x1800 + i);
+VDP_FillVRAM_16K(0xF4, 0x2000, 0x1800);     /* white on blue */
+VDP_Poke_16K(208, 0x1B00);                  /* no sprites */
+pf_init(PF_SCREEN);
+```
+
+- `Print_SetTextFont` puts its characters in the same patterns, so don't use it on the same part of
+  the screen.
+- `pf_draw` enables interrupts, and an interrupt handler that uses VRAM would spoil the drawing.
 
 ### International characters on the MSX
 

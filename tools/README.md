@@ -12,6 +12,8 @@ Python 3 scripts that make fonts for propfont.
 | [`pfpet.py`](#pfpetpy) | `.pf` to PETSCII order, for the C64 | – |
 | [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
 
+`sdcclib.py` is not a font tool: `make` uses it to convert z88dk's libraries for SDCC.
+
 The Atari uses `.pf` files as they are. [`docs/font-format.md`](../docs/font-format.md)
 describes all three formats.
 
