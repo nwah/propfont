@@ -120,6 +120,22 @@ $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex: $(BU
 	cl65 -t atari -O -I $(CORE) -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ --obj-path $(BUILD) $< $(LIB)
 	@rm -f $(<:.c=.o)
 
+# Text in color, in GRAPHICS 15. Its fonts are stretched to 2 bits a pixel, one for each color
+STRETCH = python3 tools/pfstretch.py
+COLORFONTS = title orange green white
+colordemo: $(BUILD)/color.xex
+$(BUILD)/color.xex: demos/atari/color.c tools/pfstretch.py tools/pf7.py $(CORE)/propfont.h $(CORE)/pf_wrap.h $(LIB) \
+  fonts/x11/Helvetica-Bold-12.pf fonts/x11/Helvetica-8.pf
+	@mkdir -p $(BUILD)/color
+	$(STRETCH) 2 3 fonts/x11/Helvetica-Bold-12.pf $(BUILD)/color/title.pf
+	$(STRETCH) 2 1 fonts/x11/Helvetica-8.pf $(BUILD)/color/orange.pf
+	$(STRETCH) 2 2 fonts/x11/Helvetica-8.pf $(BUILD)/color/green.pf
+	$(STRETCH) 2 3 fonts/x11/Helvetica-8.pf $(BUILD)/color/white.pf
+	@{ echo .rodata; for f in $(COLORFONTS); do echo ".export _$$f"; echo "_$$f: .incbin \"$$f.pf\""; done; } \
+	  > $(BUILD)/color/fonts.s
+	cl65 -t atari -O -I $(CORE) --bin-include-dir $(BUILD)/color --obj-path $(BUILD)/color \
+	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ demos/atari/color.c $(BUILD)/color/fonts.s $(LIB)
+
 # The MADS demos, build/mads/hello.xex and wrap.xex
 madsdemo: $(BUILD)/mads/hello.xex $(BUILD)/mads/wrap.xex
 $(BUILD)/mads/%.xex: demos/mads/%.asm $(wildcard src/mads/*.asm)
@@ -330,6 +346,9 @@ test-msx2:
 test-sdcc:
 	python3 tests/run_sdcc.py
 
+test-stretch:
+	python3 tests/run_stretch.py
+
 test-wrap:
 	python3 tests/run_wrap.py
 
@@ -343,5 +362,5 @@ test-coco-tables:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version dist test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
+.PHONY: all version dist test-tables test-coco-tables madsdemo colordemo test-stretch fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
         test-wrap test-coco clean

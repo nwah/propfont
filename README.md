@@ -79,7 +79,7 @@ Get a font as a `.pf` file, then convert it if your machine needs it:
 
    | Machine | Format | Command |
    |---|---|---|
-   | Atari 8-bit | `.pf` | none, use it as it is |
+   | Atari 8-bit | `.pf` | none, use it as it is (in [color modes](#other-graphics-modes), `tools/pfstretch.py`) |
    | C64 | `.pf`, in PETSCII order | `python3 tools/pfpet.py IN.pf OUT.pf` |
    | Apple II | `.pf7` | `python3 tools/pf7.py IN.pf OUT.pf7` |
    | MSX, ZX Spectrum, Coleco Adam, CoCo | `.pfc` | `python3 tools/pfcol.py IN.pf OUT.pfc` |
@@ -578,8 +578,53 @@ See `demos/atari/hello.c` for C and `demos/atari/demo.s` for assembly.
   the ROM's at $E000.
 - For other line lengths than 40 bytes, up to 48, call `pf_set_stride` after
   `pf_init`.
+- It also draws in [other graphics modes](#other-graphics-modes), such as GRAPHICS 15 in color.
 - Uses 90 bytes of zero page, about 2.7K of code and tables, and about 4.5K of
   BSS, most of it shift tables. There are versions with [fewer tables](#less-memory).
+
+### Other graphics modes
+
+![GRAPHICS 15: the same line in three colors, wrapped text, text over an orange band and an inverted line](docs/images/demo-atari-color.png)
+
+    make colordemo               # build/color.xex, in GRAPHICS 15
+
+The library draws bits, 8 to a byte, so it also works in some of the Atari's other bitmap modes:
+
+| GRAPHICS | Pixels | Colors | Bits a pixel | `pf_set_stride` | Clip rectangle |
+|---|---|---|---|---|---|
+| 8 | 320x192 | 1 | 1 | – | – |
+| 6 | 160x96 | 2 | 1 | 20 | 0, 0, 160, 96 |
+| 14 | 160x192 | 2 | 1 | 20 | 0, 0, 160, 192 |
+| 7 | 160x96 | 4 | 2 | – | 0, 0, 320, 96 |
+| 15 | 160x192 | 4 | 2 | – | – |
+
+These are the modes without a text window (add 16). Call `pf_set_stride` and `pf_set_clip` after
+`pf_init`; – means that `pf_init`'s setting is right. In GRAPHICS 6 and 14, nothing else changes.
+
+GRAPHICS 7 and 15 need a font whose pixels are 2 bits wide, all in one color. `tools/pfstretch.py`
+makes it from an ordinary one:
+
+    python3 tools/pfstretch.py 2 1 font.pf font1.pf     # 2 bits a pixel, color 1
+
+```c
+_graphics(15 + 16);
+pf_init((void *)PEEKW(88));
+pf_set_font(font1);
+pf_draw(20 * 2, 50, "Color 1, from pixel 20");
+```
+
+- **x is in bits:** multiply pixels by 2. This goes for `pf_draw`, the left and right of
+  `pf_set_clip`, and the width of a box. At other places the colors come out wrong. `pf_text_width`
+  returns bits too.
+- **Each color needs its own font.** Switch with `pf_set_font`.
+- **PF_COPY** draws on color 0. **PF_INVERT** flips every bit: in a font of color 1, the
+  text is color 2 on color 3, and in one of color 3 it is color 0 on color 3.
+- **PF_OR and PF_ERASE** set and clear bits, so other colors under the text mix with it: color 1 over
+  color 2 makes 3. For any color over any other, first draw with a font of color 3 in
+  PF_ERASE, then in PF_OR with the color you want.
+- **Text styles** work in single bits, so bold, italic, outlined and dim text gets wrong colors.
+- **Wide letters take more of a font.** All the fonts in `fonts/x11` up to 12 pixels still fit whole. For
+  bigger ones, keep some of the characters with `--chars`. See [`tools/README.md`](tools/README.md#pfstretchpy).
 
 ### Less memory
 
