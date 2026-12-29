@@ -29,6 +29,8 @@ COCO    = $(BUILD)/coco
 # The name that cmoc -l looks for
 COCOLIB = $(BUILD)/libpropfont-coco.a
 COCOSMALL = $(BUILD)/libpropfont-coco-0k.a
+# The CoCo 3's modes with 80 and 160 bytes a line, for programs that define PF_COCO3 as that
+COCO3LIBS = $(foreach bytes,80 160,$(BUILD)/libpropfont-coco3-$(bytes).a $(BUILD)/libpropfont-coco3-$(bytes)-0k.a)
 CCORE   = src/cmoc
 # The assembler for the MADS version, if it is not on PATH: make madsdemo MADS=path/to/mads
 MADS    = mads
@@ -52,7 +54,7 @@ all: $(SDCCLIBS)
 endif
 endif
 ifneq ($(shell command -v lwasm),)
-all: $(COCOLIB) $(COCOSMALL)
+all: $(COCOLIB) $(COCOSMALL) $(COCO3LIBS)
 endif
 ifneq ($(shell command -v "$(MADS)"),)
 all: madsdemo
@@ -110,6 +112,8 @@ $(2): $(addprefix $(1)/,$(COCOOBJECTS))
 endef
 $(eval $(call cocolibrary,$(COCO),$(COCOLIB)))
 $(eval $(call cocolibrary,$(BUILD)/coco-0k,$(COCOSMALL),-DPF_TABLES=0))
+$(foreach bytes,80 160,$(eval $(call cocolibrary,$(BUILD)/coco3-$(bytes),$(BUILD)/libpropfont-coco3-$(bytes).a,-DPF_COCO3=$(bytes))))
+$(foreach bytes,80 160,$(eval $(call cocolibrary,$(BUILD)/coco3-$(bytes)-0k,$(BUILD)/libpropfont-coco3-$(bytes)-0k.a,-DPF_COCO3=$(bytes) -DPF_TABLES=0)))
 
 $(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
 	ca65 -t atari -I $(CORE) -o $(BUILD)/demo.o demos/atari/demo.s
@@ -280,9 +284,17 @@ cocodemo: $(COCOLIB)
 	$(DEFOOGI) cmoc -I$(CCORE) --intdir=$(COCO)/demo -o $(BUILD)/fontdemo-coco.bin \
 	  demos/coco/demo.c demos/coco/demo_font.asm -L$(BUILD) -lpropfont-coco
 
+# The CoCo 3 demo, 640x192 with 2 colors: make coco3demo FONT=file.pf (8-12 rows, ASCII)
+coco3demo: $(BUILD)/libpropfont-coco3-80.a
+	@test -f "$(FONT)" || { echo "usage: make coco3demo FONT=file.pf"; exit 1; }
+	@mkdir -p $(BUILD)/coco3demo
+	python3 tools/pfcol.py "$(FONT)" $(BUILD)/coco3demo/font.pfc
+	$(DEFOOGI) cmoc -I$(CCORE) --intdir=$(BUILD)/coco3demo -o $(BUILD)/fontdemo-coco3.bin \
+	  demos/coco/demo3.c demos/coco/demo3_font.asm -L$(BUILD) -lpropfont-coco3-80
+
 # What a release has: for each machine a zip of its libraries, with all choices of shift tables,
 # and their headers. This needs every compiler but MADS.
-DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL)
+DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL) $(COCO3LIBS)
 DISTHEADERS = propfont pf_style pf_wrap
 # $(call pack,name,files) makes build/dist/propfont-name-version.zip
 define pack
@@ -297,7 +309,7 @@ dist: version $(DISTLIBS)
 	$(foreach t,atari apple2 c64,$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(wildcard src/$(t)/*.cfg) $(foreach h,$(DISTHEADERS),$(CORE)/$(h).h $(CORE)/$(h).inc)))
 	$(foreach t,$(ZTARGETS),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(foreach h,$(DISTHEADERS),$(ZCORE)/$(h).h $(ZCORE)/$(h).inc)))
 	$(foreach t,$(SDCCTARGETS:%=sdcc-%),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(DISTHEADERS:%=$(ZCORE)/%.h)))
-	$(call pack,coco,$(COCOLIB) $(COCOSMALL) $(foreach h,$(DISTHEADERS),$(CCORE)/$(h).h $(CCORE)/$(h).inc))
+	$(call pack,coco,$(COCOLIB) $(COCOSMALL) $(COCO3LIBS) $(foreach h,$(DISTHEADERS),$(CCORE)/$(h).h $(CCORE)/$(h).inc))
 	$(call pack,mads,$(wildcard src/mads/*.asm))
 
 # The version is in each header, as they are copied on their own. This checks that they agree.
@@ -359,8 +371,12 @@ test-coco:
 test-coco-tables:
 	python3 tests/run_coco.py --tables=0
 
+# The CoCo 3's modes, on XRoar too: not at the same time as the CoCo's tests
+test-coco3:
+	python3 tests/run_coco3.py
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version dist test-tables test-coco-tables madsdemo colordemo test-stretch fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
-        test-wrap test-coco clean
+.PHONY: all version dist test-tables test-coco-tables madsdemo colordemo test-stretch fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo coco3demo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
+        test-wrap test-coco test-coco3 clean
