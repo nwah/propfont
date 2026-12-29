@@ -29,7 +29,7 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens, and the 
 The speeds are what the demos show with the same narrow 11-row font (4 pixels a
 character on average), in PF_COPY with the screen on. They were measured in
 emulators: an NTSC 800XL, an enhanced IIe, an NTSC C64, an MSX1 at 60 Hz, a 48K Spectrum,
-an Adam and an NTSC CoCo 2 at 0.89 MHz.
+an Adam and an NTSC CoCo 2 at 0.89 MHz. The CoCo 3's is at 1.79 MHz, with the 10-row Helvetica 10.
 
 ## Build
 
