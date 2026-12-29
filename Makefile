@@ -12,17 +12,19 @@
 BUILD   = build
 TARGETS = atari apple2 c64
 ZTARGETS = msx zx adam
+# The MSX2's SCREEN 5 to 8 have their own libraries, for programs that define PF_SCREEN5 to 8
+SCREENS = msx-screen5 msx-screen6 msx-screen7 msx-screen8
 LIB     = $(BUILD)/propfont-atari.lib
 A2      = $(BUILD)/apple2
 A2LIB   = $(BUILD)/propfont-apple2.lib
 C64     = $(BUILD)/c64
 C64LIB  = $(BUILD)/propfont-c64.lib
 SMALL   = $(foreach target,atari c64,$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
-ZSMALL  = $(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
+ZSMALL  = $(foreach target,$(ZTARGETS) $(SCREENS),$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
 CORE    = src/cc65
 ZCORE   = src/z88dk
 SDCCTARGETS = msx zx
-SDCCLIBS = $(foreach target,$(SDCCTARGETS),$(BUILD)/propfont-sdcc-$(target).lib $(foreach tables,2 0,$(BUILD)/propfont-sdcc-$(target)-$(tables)k.lib))
+SDCCLIBS = $(foreach target,$(SDCCTARGETS) $(SCREENS),$(BUILD)/propfont-sdcc-$(target).lib $(foreach tables,2 0,$(BUILD)/propfont-sdcc-$(target)-$(tables)k.lib))
 COCO    = $(BUILD)/coco
 # The name that cmoc -l looks for
 COCOLIB = $(BUILD)/libpropfont-coco.a
@@ -36,14 +38,15 @@ DEFOOGI = defoogi
 endif
 
 ifdef TARGET
-ifeq ($(filter $(TARGET),$(TARGETS) $(ZTARGETS) $(SDCCTARGETS:%=sdcc-%) coco),)
-$(error TARGET must be one of: $(TARGETS) $(ZTARGETS) $(SDCCTARGETS:%=sdcc-%) coco)
+ANYTARGET = $(TARGETS) $(ZTARGETS) $(SCREENS) $(SDCCTARGETS:%=sdcc-%) $(SCREENS:%=sdcc-%) coco
+ifeq ($(filter $(TARGET),$(ANYTARGET)),)
+$(error TARGET must be one of: $(ANYTARGET))
 endif
 all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
 else
 all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(A2LIB) $(C64LIB) $(SMALL)
 ifneq ($(shell command -v z88dk-z80asm),)
-all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib) $(ZSMALL)
+all: $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL)
 ifneq ($(shell command -v sdasz80),)
 all: $(SDCCLIBS)
 endif
@@ -76,7 +79,7 @@ MACHINE_msx = __MSX__
 MACHINE_zx  = __SPECTRUM__
 MACHINE_adam = __ADAM__
 ZSOURCES = $(wildcard $(ZCORE)/p*.asm)
-ZINCLUDES = $(wildcard $(ZCORE)/*.inc)
+ZINCLUDES = $(wildcard $(ZCORE)/*.inc src/msx/*.inc)
 # $(call zlibrary,target,name,options)
 define zlibrary
 $(BUILD)/propfont-$(2).lib: $(ZSOURCES) $(ZINCLUDES) src/$(1)/screen.inc
@@ -85,6 +88,9 @@ $(BUILD)/propfont-$(2).lib: $(ZSOURCES) $(ZINCLUDES) src/$(1)/screen.inc
 endef
 $(foreach target,$(ZTARGETS),$(eval $(call zlibrary,$(target),$(target))))
 $(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(eval $(call zlibrary,$(target),$(target)-$(tables)k,-DPF_TABLES=$(tables)))))
+
+$(foreach n,5 6 7 8,$(eval $(call zlibrary,msx,msx-screen$(n),-DPF_SCREEN$(n))))
+$(foreach n,5 6 7 8,$(foreach tables,2 0,$(eval $(call zlibrary,msx,msx-screen$(n)-$(tables)k,-DPF_SCREEN$(n) -DPF_TABLES=$(tables)))))
 
 # The same code for SDCC
 $(SDCCLIBS): $(BUILD)/propfont-sdcc-%.lib: $(BUILD)/propfont-%.lib tools/sdcclib.py
@@ -260,7 +266,7 @@ cocodemo: $(COCOLIB)
 
 # What a release has: for each machine a zip of its libraries, with all choices of shift tables,
 # and their headers. This needs every compiler but MADS.
-DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(ZTARGETS:%=$(BUILD)/propfont-%.lib) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL)
+DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL)
 DISTHEADERS = propfont pf_style pf_wrap
 # $(call pack,name,files) makes build/dist/propfont-name-version.zip
 define pack
@@ -317,6 +323,10 @@ test-adam:
 test-zx:
 	python3 tests/run_zx.py
 
+# The MSX2's SCREEN 5 to 8
+test-msx2:
+	python3 tests/run_msx2.py
+
 test-sdcc:
 	python3 tests/run_sdcc.py
 
@@ -333,5 +343,5 @@ test-coco-tables:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version dist test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc \
+.PHONY: all version dist test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
         test-wrap test-coco clean

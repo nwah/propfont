@@ -1,6 +1,6 @@
 ; propfont core, for every z88dk target. Self-modifying: must run from RAM. Not reentrant.
 ;
-; The screen is 256x192 and made of 8x8 cells, so a strip of text 8 pixels wide
+; The screen is made of 8x8 cells, 32 or 64 across, so a strip of text 8 pixels wide
 ; is written downwards, a cell at a time. cur[] holds the unfinished strip. When
 ; a glyph fills it, each row is finished, sent to the screen and started again in
 ; one go. Only strips at the edges, and modes the machine can't draw directly,
@@ -105,7 +105,15 @@ ENDM
 ENDIF
 
 IFDEF __MSX__
+IFDEF PF_SCREEN8
+    INCLUDE "../msx/screen8.inc"
+ELSE
+IFDEF PF_BITMAP
+    INCLUDE "../msx/screen567.inc"
+ELSE
     INCLUDE "../msx/screen.inc"
+ENDIF
+ENDIF
 ELSE
 IFDEF __SPECTRUM__
     INCLUDE "../zx/screen.inc"
@@ -122,6 +130,9 @@ ENDIF
 
 pf_init:
     call pf_set_screen
+IFDEF PF_BITMAP
+    call set_up
+ENDIF
 IF PF_TABLES == 4
     ld hl,PF_WORK
     ld c,0                          ; shift
@@ -165,10 +176,13 @@ ENDIF
     ld hl,0
     ld (pf_clip_l),hl
     inc h
+IFDEF PF_512
+    inc h
+ENDIF
     ld (pf_clip_r),hl
     xor a
     ld (pf_clip_t),a
-    ld a,192
+    ld a,PF_SCREEN_HEIGHT
     ld (pf_clip_b),a
     call pf_set_clip
     ld a,PF_COPY
@@ -193,18 +207,34 @@ pf_set_clip:
     scf
     sbc hl,de                       ; right - left - 1
     jr c,sc_empty
+IFDEF PF_512
+    ld de,(pf_clip_r)
+    dec de
+    ld a,e
+ELSE
     ld a,(pf_clip_r)
     dec a
     ld e,a
+ENDIF
     and 7
     ld hl,endmask+1
     call index
     ld (rmask),a
+IFDEF PF_512
+    ld a,d
+    rra
+    ld a,e
+    rra
+    rrca
+    rrca
+    and 63
+ELSE
     ld a,e
     rrca
     rrca
     rrca
     and 31
+ENDIF
     ld (rcol),a
     ret
 sc_empty:
@@ -417,11 +447,20 @@ dr_start:
     ld de,(pf_clip_l)
     add hl,de
     rlca
+IFDEF PF_512
+    ld b,d                          ; all 9 bits of it, in BC
+    ld c,e
+    jr c,dr_edge
+    ld b,h
+    ld c,l
+dr_edge:
+ELSE
     ld a,e
     jr c,dr_edge
     ld a,l
 dr_edge:
     ld c,a
+ENDIF
     ld de,(pf_clip_r)
     push hl
     or a
@@ -449,11 +488,21 @@ ENDIF
     ld hl,startmask
     call index
     ld (lmask),a
+IFDEF PF_512
+    ld a,b
+    rra
+    ld a,c
+    rra
+    rrca
+    rrca
+    and 63
+ELSE
     ld a,c
     rrca
     rrca
     rrca
     and 31
+ENDIF
     ld (lcol),a
 
 ; In a mode that can be, columns lcol+1 to rcol-1 are drawn directly

@@ -1,6 +1,6 @@
 # propfont
 
-Fast proportional text for 8-bit machines with 1-bit-per-pixel screens.
+Fast proportional text for 8-bit machines with 1-bit-per-pixel screens, and the MSX2's SCREEN 5 to 8.
 
 <img src="docs/images/demo-atari.png" width="49%" alt="The Atari demo: drawing modes, one-pixel positions, clipping and its speed"> <img src="docs/images/demo-atari-sizes.png" width="49%" alt="Eleven fonts of 11 to 16 rows on one Atari screen">
 
@@ -16,7 +16,11 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens.
 | [Atari 8-bit](#atari-8-bit) | GRAPHICS 8 (ANTIC F), 320x192 | cc65, [MADS](#mad-assembler-mads) | 2,820 |
 | [Apple II](#apple-ii) | hi-res, 280x192 | cc65 | 2,400 |
 | [Commodore 64](#commodore-64) | bitmap mode, 320x200 | cc65 | 2,330 |
-| [MSX](#msx) | SCREEN 2, 256x192 | z88dk, [SDCC](#sdcc) | 2,750 |
+| [MSX](#msx) | SCREEN 2 and 4, 256x192 | z88dk, [SDCC](#sdcc) | 2,750 |
+| [MSX2](#msx2) | SCREEN 5, 256x212, 16 colors | z88dk, [SDCC](#sdcc) | 1,210 |
+| | SCREEN 6, 512x212, 4 colors | | 1,450 |
+| | SCREEN 7, 512x212, 16 colors | | 1,280 |
+| | SCREEN 8, 256x212, 256 colors | | 1,070 |
 | [ZX Spectrum](#zx-spectrum) | 256x192 | z88dk, [SDCC](#sdcc) | 3,010 |
 | [Coleco Adam](#coleco-adam) | graphics mode 2, 256x192 | z88dk | 2,730 |
 | [CoCo](#coco) | PMODE 4, 256x192 | cmoc | 2,080 |
@@ -29,7 +33,8 @@ an Adam and an NTSC CoCo 2 at 0.89 MHz.
 ## Build
 
     make                 # every library, and the Atari's demo.xex, hello.xex, intl.xex and styles.xex
-    make TARGET=atari    # only build/propfont-atari.lib (or apple2, c64, msx, zx, adam, coco, sdcc-msx, sdcc-zx)
+    make TARGET=atari    # only build/propfont-atari.lib (or apple2, c64, msx, zx, adam, coco, msx-screen5 to 8,
+                         # sdcc-msx, sdcc-zx, sdcc-msx-screen5 to 8)
 
 Needs cc65 on `PATH` for the Atari, Apple II and C64, and z88dk for the MSX, ZX
 Spectrum and Adam (skipped without it). The libraries for [SDCC](#sdcc) need both z88dk and SDCC. The CoCo needs cmoc and lwtools: `make` skips it
@@ -211,6 +216,7 @@ the same names; how to call them is [below](#from-assembly).
   - [`pf_from_full_charset`](#pf_from_full_charset): the same, from a whole 2K character set (MSX)
   - [`pf_from_intl_charset`](#pf_from_intl_charset): the same, from an international character set (Atari)
 - [Drawing](#drawing)
+  - [`pf_set_colors`](#pf_set_colors): set the colors (MSX2, SCREEN 5 to 8)
   - [`pf_draw`](#pf_draw): draw a string
   - [`pf_set_mode`](#pf_set_mode): set the drawing mode
   - [`pf_set_clip`](#pf_set_clip): set the clip rectangle
@@ -245,6 +251,7 @@ nothing is drawn.
 | Apple II | `(void *)0x2000` or `(void *)0x4000`, the two hi-res pages |
 | C64 | the address of the bitmap, a multiple of 8K, for example `(void *)0xA000` |
 | MSX | `PF_SCREEN`, the pattern table in VRAM ($0000); $2000 also works |
+| MSX2, SCREEN 5 to 8 | `PF_SCREEN`, page 0; or another page, such as `(void *)1` |
 | Coleco Adam | `PF_SCREEN`, the pattern table in VRAM ($0000) |
 | CoCo | the address given to `pmode(4, ...)`, for example `(void *)0x0E00` |
 | ZX Spectrum | `PF_SCREEN` ($4000), or $C000 for a 128's second screen |
@@ -320,6 +327,14 @@ the XL and XE ROM at $CC00. `font` is a buffer of `PF_INTL_CHARSET_SIZE` (1,156)
 See [International characters](#international-characters).
 
 ### Drawing
+
+<a id="pf_set_colors"></a>
+
+```c
+void pf_set_colors(unsigned char text, unsigned char background);
+```
+
+*MSX2 only, SCREEN 5 to 8.* Sets the colors to draw in. See [MSX2](#msx2).
 
 <a id="pf_draw"></a>
 
@@ -862,7 +877,9 @@ MSX and Spectrum with sccz80 or zsdcc). From assembly, see `src/z88dk/propfont.i
 - Uses about 2K of RAM for the code, plus 5K for tables. The library reserves the
   5K (up to 255 bytes more, to align it) unless you define `PF_WORK`. There are versions
   with [fewer tables](#less-memory).
-- Attributes and colors are left alone.
+- The code modifies itself, so it must run from RAM. `zcc +msx -subtype=rom` runs it from ROM, which
+  doesn't work. For an MSX cartridge, use [SDCC](#sdcc), or copy the program to RAM as `demos/msx/rom.asm` does.
+- Attributes and colors are left alone, except in the MSX2's [SCREEN 5 to 8](#msx2).
 
 ### MSX
 
@@ -871,7 +888,9 @@ MSX and Spectrum with sccz80 or zsdcc). From assembly, see `src/z88dk/propfont.i
     make msxdemo FONT=file.pf    # build/fontdemo-msx.rom, a 16K cartridge
     make test-msx                # 480 random drawings in openMSX
 
-It draws in SCREEN 2, on any MSX. PF_COPY and PF_INVERT write straight to the VDP:
+This is the main MSX library, for SCREEN 2 on any MSX and SCREEN 4 on an MSX2, which has the same
+patterns. It takes the least memory, and PF_COPY is about twice as fast as in the MSX2's
+[SCREEN 5 to 8](#msx2), which have their own libraries. PF_COPY and PF_INVERT write straight to the VDP:
 about 2,600 characters a second for a wider 11-row font (8,000 on a turboR's R800,
 which the demo switches on). The other modes read the screen first and run at about
 half that speed.
@@ -919,9 +938,60 @@ VDP_Poke_16K(208, 0x1B00);                  /* no sprites */
 pf_init(PF_SCREEN);
 ```
 
+For SCREEN 5 to 8, define `PF_SCREEN5` to `PF_SCREEN8` too and link `propfont-sdcc-msx-screen5.lib` to
+`8`. They need no such preparation: for example, call `VDP_SetMode(VDP_MODE_SCREEN5)`, clear the screen, and `pf_init`.
+
 - `Print_SetTextFont` puts its characters in the same patterns, so don't use it on the same part of
   the screen.
 - `pf_draw` enables interrupts, and an interrupt handler that uses VRAM would spoil the drawing.
+
+### MSX2
+
+    make TARGET=msx-screen5      # build/propfont-msx-screen5.lib; also 6, 7 and 8, and sdcc-msx-screen5
+    make test-msx2               # random drawings in openMSX, in all four
+
+For SCREEN 2 and 4, use the [main library](#msx). SCREEN 5 to 8 each have their own, with the same functions and one more, for the colors.
+Define `PF_SCREEN5`, `PF_SCREEN6`, `PF_SCREEN7` or `PF_SCREEN8` before including `propfont.h`, or
+with `-D`, and link the library with the same number:
+
+```c
+pf_init(PF_SCREEN);                 /* page 0 */
+pf_set_colors(15, 4);               /* text, background */
+pf_set_font(font);
+pf_draw(8, 8, "White on blue");
+```
+
+| SCREEN | Pixels | Colors | From `pf_init` | Pages | More RAM |
+|---|---|---|---|---|---|
+| 5 | 256x212 | 0-15 | 15 on 4 | 0-3 | 2K |
+| 6 | 512x212 | 0-3 | 3 on 1 | 0-3 | 1K |
+| 7 | 512x212 | 0-15 | 15 on 4 | 0-1 | 2K |
+| 8 | 256x212 | 0-255 | 255 on 3 | 0-1 | 256 bytes |
+
+<img src="docs/images/demo-msx-screen5.png" width="32%" alt="An MSXgl program in SCREEN 5: wrapped text, transparent text over panels and colored bars, text styles and colors"> <img src="docs/images/demo-msx-screen7.png" width="32%" alt="The same in SCREEN 7, with narrower pixels and more room"> <img src="docs/images/demo-msx-screen8.png" width="32%" alt="The same in SCREEN 8, over a bar of 240 colors">
+
+*SCREEN 5, 7 and 8, from MSXgl programs*
+
+- The colors take RAM for tables, on top of the 5K, 3K or 1K that the library needs with all, half or
+  none of the shift tables. A 32K cartridge has only 13K of RAM for everything, so with styles and
+  wrapping too, use a `-2k` or `-0k` library.
+- `pf_set_colors` takes 7 ms in SCREEN 5 and 7, 6 ms in 6, and 1 ms in 8.
+- `pf_init` and `pf_set_screen` take a page, so you can draw on a hidden one.
+- The modes work in the two colors. PF_OR leaves the pixels around the text as they are, PF_ERASE
+  draws the text in the background's color, and PF_XOR changes each color into the other. Other
+  colors change too, but come back when you draw the same again.
+- Pixels in SCREEN 6 and 7 are half as wide, so text looks narrow there. Wide or bold fonts look best.
+- The program sets the mode. Finish any VDP command that draws in the same place first. Afterwards
+  register 14 is 0, as the BIOS expects.
+
+In characters a second, on a Panasonic FS-A1WSX in openMSX:
+
+| SCREEN | ROM's characters, 8 rows: PF_COPY | PF_OR | PF_XOR | Narrow 11-row font: PF_COPY | PF_OR |
+|---|---|---|---|---|---|
+| 5 | 1,325 | 1,050 | 1,100 | 1,210 | 1,020 |
+| 6 | 1,590 | 1,310 | 1,340 | 1,450 | 1,250 |
+| 7 | 1,410 | 1,110 | 1,150 | 1,280 | 1,070 |
+| 8 | 1,140 | 1,280 | 750 | 1,070 | 1,180 |
 
 ### International characters on the MSX
 
