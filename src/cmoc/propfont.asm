@@ -1,5 +1,5 @@
 * propfont core for the 6809 and the CoCo's PMODE 4 screen: 32 bytes a line, 8 pixels in
-* a byte, the leftmost in bit 7. Self-modifying: must run from RAM. Not reentrant.
+* a byte, the leftmost in bit 7. With -DPF_COCO3=80 or 160, that many bytes a line. Self-modifying: must run from RAM. Not reentrant.
 *
 * Text is drawn a string at a time. cur[] holds the unfinished screen byte of each row;
 * a byte goes to the screen once, when it is full. To complete it, a glyph byte is
@@ -19,8 +19,14 @@ PF_CORE equ     1
 PF_TABLES equ   2               ; K of shift tables, rounded up: 2 or 0
         ENDC
 
+        IFDEF PF_COCO3
+STRIDE  equ PF_COCO3
+COL0    equ -64                 ; columns are counted from here, as 160 are too many for a
+                                ; signed byte. Text can start up to 32 left of the screen
+        ELSE
 STRIDE  equ 32
-BIAS    equ 128                 ; makes the offsets of rows 0-7 fit in 8 bits
+        ENDC
+BIAS    equ 128                 ; makes the offsets of the first rows fit in 8 bits: 0-7 of 32
 
 * The direct page. The 7 pages after it are the tables: page n has byte >> n, at
 * byte ^ $80, as B is signed in LDA B,X.
@@ -155,16 +161,34 @@ pf_set_clip
         rts
 sc_ok   ldd     >pf_clip_r
         subd    #1
+        IFDEF PF_COCO3
+        pshs    b
+        bsr     column
+        stb     >rcol
+        puls    b
+        ELSE
         tfr     b,a
         lsra
         lsra
         lsra
         sta     >rcol
+        ENDC
         andb    #7
         ldx     #endmask+1
         ldb     b,x
         stb     >rmask
         rts
+
+        IFDEF PF_COCO3
+column  lsra                    ; D = x -> B = its column, from COL0
+        rorb
+        lsra
+        rorb
+        lsra
+        rorb
+        addb    #COL0
+        rts
+        ENDC
 
 pf_set_mode
         pshs    b
@@ -307,11 +331,19 @@ dr_start
         cmpd    >pf_clip_l      ; the left edge: the text's or the rectangle's
         bge     dr_edge
         ldd     >pf_clip_l
-dr_edge tfr     b,a
+dr_edge
+        IFDEF PF_COCO3
+        pshs    b
+        jsr     >column
+        stb     <lcol
+        puls    b
+        ELSE
+        tfr     b,a
         lsra
         lsra
         lsra
         sta     <lcol
+        ENDC
         andb    #7
         ldx     #startmask
         ldb     b,x
@@ -356,8 +388,14 @@ dr_edge tfr     b,a
         rorb
         asra
         rorb
+        IFDEF PF_COCO3
+        leay    d,y
+        addb    #COL0
+        stb     <col
+        ELSE
         stb     <col
         leay    b,y
+        ENDC
 
         ldb     <top
         clra
@@ -489,8 +527,19 @@ ed_draw lda     <page
         ble     ed_none
         ldb     >rcol           ; those up to rcol need no mask
         subb    <col
+        IFDEF PF_COCO3
+        IFGT STRIDE-128
+        cmpb    #127            ; run is signed. If there are more, look again after these
+        bls     ed_run
+        ldb     #127
+ed_run  equ     *
+        ENDC
+        stb     <run
+        addb    <col
+        ELSE
         stb     <run
         ldb     >rcol
+        ENDC
         stb     <col
         bra     crossed
 ed_none clr     <run

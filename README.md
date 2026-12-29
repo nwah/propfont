@@ -24,11 +24,12 @@ Fast proportional text for 8-bit machines with 1-bit-per-pixel screens, and the 
 | [ZX Spectrum](#zx-spectrum) | 256x192 | z88dk, [SDCC](#sdcc) | 3,010 |
 | [Coleco Adam](#coleco-adam) | graphics mode 2, 256x192 | z88dk | 2,730 |
 | [CoCo](#coco) | PMODE 4, 256x192 | cmoc | 2,080 |
+| [CoCo 3](#coco-3) | 640x192 and others | cmoc | 4,030 |
 
 The speeds are what the demos show with the same narrow 11-row font (4 pixels a
 character on average), in PF_COPY with the screen on. They were measured in
 emulators: an NTSC 800XL, an enhanced IIe, an NTSC C64, an MSX1 at 60 Hz, a 48K Spectrum,
-an Adam and an NTSC CoCo 2 at 0.89 MHz.
+an Adam and an NTSC CoCo 2 at 0.89 MHz. The CoCo 3's is at 1.79 MHz, with the 10-row Helvetica 10.
 
 ## Build
 
@@ -1180,8 +1181,7 @@ pf_draw(8, 8, "Hello");
 
 - Fonts are converted by `tools/pfcol.py`. `demos/coco/demo_font.asm` shows how to link one in.
 - There is no `pf_from_charset`: the CoCo 1 and 2 have no characters in ROM that a program
-  can read. There is no `pf_set_stride` either, and the CoCo 3's own graphics modes are not
-  supported.
+  can read.
 - Uses about 3.5K for the code, and 2.3K of RAM for tables and variables, or 1.75K less
   [without the tables](#coco-without-tables).
 - The code has absolute addresses, so don't load the program with an offset (`LOADM"X",n`).
@@ -1205,6 +1205,55 @@ Measured in XRoar, on a CoCo 2 with the screen on, which takes no cycles from th
 | PF_COPY, 12-pixel glyphs | 9 | 840 | 1,070 |
 
 It has not been run on a real machine.
+
+### CoCo 3
+
+![The CoCo 3 demo, in 640x192](docs/images/demo-coco3.png)
+
+    make build/libpropfont-coco3-80.a build/libpropfont-coco3-160.a
+    make coco3demo FONT=file.pf  # build/fontdemo-coco3.bin, for LOADM and EXEC
+    make test-coco3              # random drawings in XRoar
+
+    cmoc -DPF_COCO3=80 -Isrc/cmoc ... program.c -Lbuild -lpropfont-coco3-80
+
+The library above also works in a CoCo 3's PMODE 4. For the GIME's own modes there are two more, for
+80 and 160 bytes a line. Define `PF_COCO3` as that number before including `propfont.h`, or with `-D`:
+
+| Mode | HSCREEN | Bytes a line | Bits a pixel | `PF_SCREEN_WIDTH` |
+|---|---|---|---|---|
+| 640x192, 2 colors | 3 | 80 | 1 | 640 |
+| 320x192, 4 colors | 1 | 80 | 2 | 640 |
+| 640x192, 4 colors | 4 | 160 | 2 | 1280 |
+| 320x192, 16 colors | 2 | 160 | 4 | 1280 |
+
+- With more than 1 bit a pixel, x is in bits, and the font needs pixels as wide as that, all in
+  one color. `tools/pfstretch.py` makes one for each color, before `pfcol.py`. The rest is as in the
+  Atari's [color modes](#other-graphics-modes):
+
+      python3 tools/pfstretch.py 2 1 font.pf font1.pf     # 2 bits a pixel, color 1
+      python3 tools/pfcol.py font1.pf font1.pfc
+
+- Text styles work in bits, so in more than 2 colors bold, italic and outlined text gets wrong ones.
+- The program sets the mode and the palette, and maps the screen into the 6809's 64K with the MMU
+  while it draws: 16K for 80 bytes a line, 32K for 160. See `demos/coco/demo3.c`. If BASIC's code
+  is mapped out, keep interrupts off.
+- For 200 or 225 lines, call `pf_set_clip` after `pf_init`.
+- There is no version for 40 bytes a line (320 pixels in 2 colors), because the 1986 GIME shows
+  some of those lines from the wrong address.
+
+Measured in XRoar at double speed (1.79 MHz), in characters a second; half of that without:
+
+| Mode | Rows | 80 bytes a line | 160 bytes a line |
+|---|---|---|---|
+| PF_COPY | 8 | 4,930 | 4,870 |
+| PF_COPY | 9 | 4,560 | 4,500 |
+| PF_COPY | 11 | 3,960 | 3,910 |
+| PF_COPY | 16 | 2,980 | 2,950 |
+| PF_INVERT | 9 | 4,430 | 4,380 |
+| PF_OR, PF_XOR | 9 | 4,170 | 4,080 |
+| PF_ERASE | 9 | 4,060 | 3,990 |
+
+These have not been run on a real machine either.
 
 ## License
 
