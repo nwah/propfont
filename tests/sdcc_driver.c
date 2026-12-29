@@ -1,6 +1,7 @@
 /* Calls the library through its C API, as SDCC compiles it, on the cases at CASES (see
    run_sdcc.py). Without -DWRAP, -DBOX or -DCHARSET it does what zx_driver.asm and
    msx_driver.asm do; with them, what wrap_driver.asm and msx_charset_driver.asm do.
+   With -DPF_SCREEN5 the drawings are screen5_driver.asm's, and BOX is for that screen too.
    On the Spectrum the results go to port $55; on the MSX openMSX stops at case_done. */
 #include "propfont.h"
 #include "pf_style.h"
@@ -12,6 +13,9 @@
 __sfr __at 0x55 port;
 
 volatile unsigned int measured;
+#ifdef PF_SCREEN5
+volatile unsigned char results[3];      /* of a box: the offset of the rest, the lines */
+#endif
 
 static void emit(const unsigned char *from, unsigned int count)
 {
@@ -44,6 +48,51 @@ void all_done(void) __naked
 __sfr __at 0x98 vdp_data;
 __sfr __at 0x99 vdp_control;
 
+#ifdef PF_SCREEN5
+static void screen_mode(void) __naked
+{
+    __asm
+    push ix
+    push iy
+    ld a, #5
+    call 0x005F         ; CHGMOD
+    pop iy
+    pop ix
+    ret
+    __endasm;
+}
+
+/* Write from the start of a 16K bank */
+static void write_bank(unsigned char bank)
+{
+    __asm__("di");
+    vdp_control = bank;
+    vdp_control = 0x80 + 14;
+    vdp_control = 0;
+    vdp_control = 0x40;
+    __asm__("ei");
+}
+
+/* All four pages: see screen5_driver.asm */
+static void fill(void)
+{
+    unsigned char bank, high, row, low, n;
+
+    screen_mode();
+    for (bank = 0; bank < 8; bank++) {
+        write_bank(bank);
+        high = (bank & 3) << 6;
+        for (row = 0; row < 64; row++, high++) {
+            low = 0;
+            do {
+                n = 2 * low + 5 * high + (low & 0x80 ? 3 : 0) + (bank & 4 ? 7 : 0);
+                vdp_data = (n << 4) | ((n + 1) & 15);
+            } while (++low);
+        }
+    }
+    write_bank(0);      /* register 14 as the BIOS expects it */
+}
+#else
 static void screen_mode(void) __naked
 {
     __asm
@@ -74,6 +123,7 @@ static void fill(void)
         value += 11;    /* 256*37 is 0 mod 256 */
     }
 }
+#endif
 #else
 static void fill(void)
 {
@@ -134,6 +184,11 @@ void main(void)
     pf_set_font((const void *)WORD(CASES));
     for (count = BYTE(CASES + 2); count; count--) {
 #ifdef BOX
+#ifdef PF_SCREEN5
+        pf_set_screen((void *)(unsigned int)(unsigned char)*p++);
+        mode = *p++;    /* colors */
+        pf_set_colors(mode >> 4, mode & 15);
+#endif
         mode = *p++;
         pf_set_mode(mode);
         x = WORD(p);
@@ -163,6 +218,14 @@ void main(void)
             else
                 text = pf_wrap_styled(line, size, text, width);
 #endif
+#ifdef PF_SCREEN5
+            width = text ? (unsigned int)(text - from) : 0xFFFF;
+            results[0] = width;
+            results[1] = width >> 8;
+            results[2] = pf_lines;
+            case_done();
+        } while (0);
+#else
             emit_word(text ? (unsigned int)(text - from) : 0xFFFF);
 #ifdef BOX
             port = pf_lines;
@@ -178,7 +241,48 @@ void main(void)
             port = line[size];
         } while (text);
 #endif
+#endif
         p = from;
+        while (*p++)
+            ;
+    }
+    all_done();
+}
+
+#elif defined(PF_SCREEN5)
+
+/* A case: flags (1: pf_set_screen, 2: keep the settings), page, mode, style, colors, the clip
+   rectangle's left, right, top, bottom, then x, y and the text */
+void main(void)
+{
+    const char *p = (const char *)(CASES + 4), *text;
+    unsigned char count, flags, style = 0, colors;
+
+    fill();
+    pf_init((void *)(unsigned int)BYTE(CASES + 3));
+    pf_set_font((const void *)WORD(CASES));
+    for (count = BYTE(CASES + 2); count; count--) {
+        flags = p[0];
+        if (!(flags & 2)) {
+            style = p[3];
+            colors = p[4];
+            pf_set_colors(colors >> 4, colors & 15);
+            pf_set_style(style);
+            pf_set_mode(p[2]);
+            pf_set_clip(WORD(p + 5), BYTE(p + 9), WORD(p + 7), BYTE(p + 10));
+        }
+        if (flags & 1)
+            pf_set_screen((void *)(unsigned int)(unsigned char)p[1]);
+        text = p + 15;
+        if (style) {
+            pf_draw_styled(WORD(p + 11), WORD(p + 13), text);
+            measured = pf_styled_width(text);
+        } else {
+            pf_draw(WORD(p + 11), WORD(p + 13), text);
+            measured = pf_text_width(text);
+        }
+        case_done();
+        p = text;
         while (*p++)
             ;
     }
