@@ -1227,7 +1227,12 @@ The library above also works in a CoCo 3's PMODE 4. For the GIME's own modes the
 | 320x192, 16 colors | 2 | 160 | 4 | 1280 |
 
 - With more than 1 bit a pixel, x is in bits, and the font needs pixels as wide as that, all in
-  one color.
+  one color. `tools/pfstretch.py` makes one for each color, before `pfcol.py`. The rest is as in the
+  Atari's [color modes](#other-graphics-modes):
+
+      python3 tools/pfstretch.py 2 1 font.pf font1.pf     # 2 bits a pixel, color 1
+      python3 tools/pfcol.py font1.pf font1.pfc
+
 - Text styles work in bits, so in more than 2 colors bold, italic and outlined text gets wrong ones.
 - The program sets the mode and the palette, and maps the screen into the 6809's 64K with the MMU
   while it draws: 16K for 80 bytes a line, 32K for 160. See `demos/coco/demo3.c`. If BASIC's code

@@ -201,7 +201,7 @@ instead of 8.
     python3 tools/pfstretch.py [--chars FIRST-LAST] BITS COLOR IN.pf OUT.pf
 
 Makes each pixel 2 or 4 bits wide, in one color, for screens with more than one bit a pixel. COLOR is 1-3 with 2
-bits, as in the Atari's GRAPHICS 7 and 15, and 1-15 with 4.
+bits, as in the Atari's GRAPHICS 7 and 15, and 1-15 with 4, as in the CoCo 3's 16 colors.
 
     python3 tools/pfstretch.py 2 1 fonts/x11/Helvetica-8.pf orange.pf
     python3 tools/pfstretch.py --chars a-z 4 15 fonts/x11/Helvetica-10.pf white.pf
