@@ -4,10 +4,10 @@
 #ifndef PROPFONT_H
 #define PROPFONT_H
 
-#define PF_VERSION        "0.3.1"
+#define PF_VERSION        "0.3.2"
 #define PF_VERSION_MAJOR  0
 #define PF_VERSION_MINOR  3
-#define PF_VERSION_PATCH  1
+#define PF_VERSION_PATCH  2
 
 #if defined(__ATARI__)
 #define PF_SCREEN_WIDTH   320
