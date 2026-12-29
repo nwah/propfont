@@ -8,8 +8,24 @@
     defc PF_VERSION_MINOR = 3
     defc PF_VERSION_PATCH = 2
 
-IFDEF PF_SCREEN5             ; the MSX2's SCREEN 5: with -D__MSX__ -DPF_SCREEN5
-    defc PF_SCREEN = 0      ; a page, 0-3
+; The MSX2's SCREEN 5 to 8: with -D__MSX__ and -DPF_SCREEN5 to 8
+IFDEF PF_SCREEN5
+    DEFINE PF_BITMAP
+ENDIF
+IFDEF PF_SCREEN6
+    DEFINE PF_BITMAP
+    DEFINE PF_512
+ENDIF
+IFDEF PF_SCREEN7
+    DEFINE PF_BITMAP
+    DEFINE PF_512
+ENDIF
+IFDEF PF_SCREEN8
+    DEFINE PF_BITMAP
+ENDIF
+
+IFDEF PF_BITMAP
+    defc PF_SCREEN = 0      ; a page: 0-3, or 0-1 in SCREEN 7 and 8
 ELSE
 IFDEF __MSX__
     defc PF_SCREEN = $0000  ; the pattern table in VRAM, as set by the BIOS ($2000 also works)
@@ -21,10 +37,15 @@ ENDIF
 IFDEF __SPECTRUM__
     defc PF_SCREEN = $4000  ; or $C000, for a 128's second screen
 ENDIF
+IFDEF PF_512
+    defc PF_SCREEN_WIDTH  = 512
+ELSE
     defc PF_SCREEN_WIDTH  = 256
-IFDEF PF_SCREEN5
+ENDIF
+IFDEF PF_BITMAP
     defc PF_SCREEN_HEIGHT = 212
-    GLOBAL pf_set_colors    ; A = color of the text * 16 + the background's. pf_init makes them $F4
+    GLOBAL pf_set_colors    ; A = color of the text * 16 + the background's. pf_init makes them $F4,
+                            ; or $31 in SCREEN 6. In SCREEN 8: D = the text's, E = the background's; $FF, $03
 ELSE
     defc PF_SCREEN_HEIGHT = 192
 ENDIF
@@ -33,7 +54,7 @@ ENDIF
     GLOBAL pf_set_screen    ; HL = screen; keeps the tables
     GLOBAL pf_set_font      ; HL = font
     GLOBAL pf_set_mode      ; A = PF_*
-    GLOBAL pf_set_clip      ; uses pf_clip_l/r (words, right exclusive, 0-256), pf_clip_t/b (bytes, 0-PF_SCREEN_HEIGHT)
+    GLOBAL pf_set_clip      ; uses pf_clip_l/r (words, right exclusive, 0-PF_SCREEN_WIDTH), pf_clip_t/b (bytes, 0-PF_SCREEN_HEIGHT)
     GLOBAL pf_draw          ; HL = text, 0-ended; DE = x, BC = y of its top left (signed)
     GLOBAL pf_text_width    ; HL = text -> HL = width in pixels
     GLOBAL pf_from_charset  ; HL = 8x8 characters 32-127 (768 bytes), DE = buffer of PF_CHARSET_SIZE
@@ -45,7 +66,8 @@ ENDIF
     GLOBAL pf_clip_l, pf_clip_r, pf_clip_t, pf_clip_b
 
 ; The library needs 5K of RAM on a 256-byte boundary, 3K with half the shift tables or 1K
-; with none (see pf_tables.inc), and 2K more in SCREEN 5. It takes its own, unless the program says where:
+; with none (see pf_tables.inc), and more for the
+; MSX2's colors: 2K in SCREEN 5 and 7, 1K in 6, 256 bytes in 8. It takes its own, unless the program says where:
 ;   PUBLIC PF_WORK
 ;   defc PF_WORK = $C000
 

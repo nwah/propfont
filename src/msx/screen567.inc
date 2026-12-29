@@ -1,8 +1,11 @@
-; The MSX2's SCREEN 5, for ../z88dk/propfont.asm: 256x212, 4 bits a pixel. A line is 128 bytes, so
-; a strip is 4 bytes a row. The address on the VDP's port is 14 bits: register 14 has the rest,
-; which changes at line 128. A cell of 8 lines never crosses that.
-; PF_WORK has 2K more: 4 pages that turn a byte of 8 pixels into the 4 bytes in the text's and
-; background's color, and 4 that turn it into a mask.
+; The MSX2's SCREEN 5, 6 and 7, for ../z88dk/propfont.asm:
+;   5   256x212, 4 bits a pixel    128 bytes a line, 4 in a row of a strip
+;   6   512x212, 2 bits            128               2
+;   7   512x212, 4 bits            256               4
+; The address on the VDP's port is 14 bits: register 14 has the rest, which changes at line 128,
+; or every 64 lines in SCREEN 7. A cell of 8 lines never crosses that.
+; PF_WORK has 2K more, or 1K in SCREEN 6: a page for each byte of a strip's row that turns 8 pixels
+; into it, in the text's and background's color, and as many that turn them into a mask.
 ; DE' is the address on the screen while a strip is drawn directly.
 
     defc DATA  = $98
@@ -10,7 +13,34 @@
     defc DIRECT_FROM  = 0
     defc DIRECT_MODES = 5
     defc INK   = PF_WORK/256+TABLE_PAGES+4
-    defc MASK  = INK+4
+IFDEF PF_SCREEN6
+    defc BYTES = 2                  ; in a row of a strip
+ELSE
+    defc BYTES = 4
+ENDIF
+    defc MASK  = INK+BYTES
+
+MACRO NEXT_LINE                     ; destroys A
+IFDEF PF_SCREEN7
+    inc d
+ELSE
+    ld a,e
+    add a,$80
+    ld e,a
+    jr nc,ASMPC+3
+    inc d
+ENDIF
+ENDM
+MACRO TO_COLUMN                     ; DE = the address in the first line
+    ld de,(first)
+    ld a,(column+1)
+    add a,a
+IF BYTES == 4
+    add a,a
+ENDIF
+    or e
+    ld e,a
+ENDM
 
 MACRO SET_ADDRESS                   ; DE = address, with bit 14 for writing. Destroys A
     ld a,e
@@ -41,12 +71,7 @@ MACRO SCREEN_LEAVE
 ENDM
 MACRO CELL1
     exx
-    ld de,(first)
-    ld a,(column+1)
-    add a,a
-    add a,a
-    or e
-    ld e,a
+    TO_COLUMN
     ld c,DATA
     ld a,(bank)
     call set_bank
@@ -66,14 +91,28 @@ ENDM
 MACRO SKIP_COLUMN
 ENDM
 
-pf_set_screen:                      ; L = page, 0-3
+pf_set_screen:                      ; L = page, 0-3 or in SCREEN 7 0-1
     ld a,l
     add a,a
+IFDEF PF_SCREEN7
+    add a,a
+ENDIF
     ld (page0),a
     ret
 
 place:
     ld c,a
+IFDEF PF_SCREEN7
+    and $3F
+    or $40
+    ld d,a
+    ld e,0
+    ld (first),de
+    ld a,c
+    rlca
+    rlca
+    and 3
+ELSE
     rrca
     and $3F
     or $40
@@ -86,6 +125,7 @@ place:
     ld a,c
     rlca
     and 1
+ENDIF
     ld hl,page0
     or (hl)
     ld (bank),a
@@ -103,13 +143,15 @@ place:
 pl_color:
     ld (set1+1),a
     ld (set2+1),a
+IF BYTES == 4
     ld (set3+1),a
     ld (set4+1),a
+ENDIF
 pl_kind:
     ld (ch_jump+1),hl
     ret
 
-next_bank:                          ; line 128. Destroys A
+next_bank:                          ; line 128, or a multiple of 64. Destroys A
     ld d,$40
     ld a,(bank)
     inc a
@@ -132,17 +174,15 @@ MACRO SEND
     dec l
     ld h,INK+1
     outi
+IF BYTES == 4
     dec l
     ld h,INK+2
     outi
     dec l
     ld h,INK+3
     outi
-    ld a,e
-    add a,$80
-    ld e,a
-    jr nc,ASMPC+3
-    inc d
+ENDIF
+    NEXT_LINE
     exx
 ENDM
 copy:
@@ -169,19 +209,15 @@ through:                            ; the modes that leave pixels as they are
     exx
     or a
     call nz,change
-    ld a,e
-    add a,$80
-    ld e,a
-    jr nc,ASMPC+3
-    inc d
+    NEXT_LINE
     exx
     ROW_END
     ENDR
 through_end:
     ret
 
-; Change a row's pixels where A has bits. The old ones go in B, C and IY. Not for column 31,
-; where reading steps register 14: that is always an edge.
+; Change a row's pixels where A has bits. The old ones go in B, C and IY. Not for the last
+; column, where reading steps register 14: that is always an edge.
 change:
     ld l,a
     ld a,e
@@ -193,12 +229,14 @@ change:
     out (CTRL),a
     ld h,MASK                       ; reads must be 25 T-states apart or so: 17 is too fast
     nop
+IF BYTES == 4
     in a,(DATA)
     ld iyh,a
     nop
     in a,(DATA)
     ld iyl,a
     nop
+ENDIF
     in a,(DATA)
     ld b,a
     nop
@@ -216,16 +254,18 @@ MACRO SET_PIXELS was                ; to the color in A
     inc h
 ENDM
 ch_set:
-set1:
-    ld a,0
-    SET_PIXELS iyh
-set2:
-    ld a,0
-    SET_PIXELS iyl
+IF BYTES == 4
 set3:
     ld a,0
-    SET_PIXELS b
+    SET_PIXELS iyh
 set4:
+    ld a,0
+    SET_PIXELS iyl
+ENDIF
+set1:
+    ld a,0
+    SET_PIXELS b
+set2:
     ld a,0
     SET_PIXELS c
     ret
@@ -236,16 +276,18 @@ MACRO FLIP_PIXELS was
     inc h
 ENDM
 ch_flip:
-flip1:
-    ld a,0
-    FLIP_PIXELS iyh
-flip2:
-    ld a,0
-    FLIP_PIXELS iyl
+IF BYTES == 4
 flip3:
     ld a,0
-    FLIP_PIXELS b
+    FLIP_PIXELS iyh
 flip4:
+    ld a,0
+    FLIP_PIXELS iyl
+ENDIF
+flip1:
+    ld a,0
+    FLIP_PIXELS b
+flip2:
     ld a,0
     FLIP_PIXELS c
     ret
@@ -296,12 +338,7 @@ blend:
     ld hl,bl_flip
 bl_kind:
     ld (bl_jump+1),hl
-    ld de,(first)
-    ld a,(column+1)
-    add a,a
-    add a,a
-    or e
-    ld e,a
+    TO_COLUMN
     ld a,(bank)
     call set_bank
     ld a,(rows)
@@ -328,14 +365,14 @@ rule_q:
     res 6,d                         ; for reading
     SET_ADDRESS
     ld hl,old
-    REPT 4
+    REPT BYTES
     in a,(DATA)
     ld (hl),a
     inc hl
     ENDR
     set 6,d
     ld a,e                          ; reading up to the end of a bank steps register 14
-    cp $FC
+    cp 256-BYTES
     ld a,(now)
     call z,set_bank
     SET_ADDRESS
@@ -368,27 +405,26 @@ ENDM
 bl_set:
     BLEND_SET 0
     BLEND_SET 1
+IF BYTES == 4
     BLEND_SET 2
     BLEND_SET 3
+ENDIF
     jp bl_next
 bl_flip:
     BLEND_FLIP 0
     BLEND_FLIP 1
+IF BYTES == 4
     BLEND_FLIP 2
     BLEND_FLIP 3
+ENDIF
 bl_next:
     pop de
     pop hl
     pop bc
     inc l
-    ld a,e
-    add a,$80
-    ld e,a
-    jr nc,bl_same
-    inc d
+    NEXT_LINE
     bit 7,d
     call nz,next_bank
-bl_same:
     dec b
     jp nz,bl_row
     ret
@@ -400,40 +436,64 @@ rules:                              ; P, Q, R
     defb $00,$00,$00                ; XOR: only R counts
     defb $00,$00,$00                ; ERASE: the background's color, where there is text
 
-; A = text's color * 16 + background's. pf_init makes them white on blue. Destroys AF, BC, DE, HL.
+; A = text's color * 16 + background's. See set_up for pf_init's. Destroys AF, BC, DE, HL.
 ; PF_XOR swaps these two colors, and others as it goes.
 pf_set_colors:
     ld c,a
-    and $0F
-    ld b,a
-    rlca
-    rlca
-    rlca
-    rlca
-    or b
-    ld (paper),a                    ; twice, for two pixels
+    call spread
+    ld (paper),a
     ld b,a
     ld a,c
-    and $F0
-    ld c,a
     rrca
     rrca
     rrca
     rrca
-    or c
+    call spread
     ld (ink),a
     ld c,a
     xor b
     ld (flip),a
     ld (flip1+1),a
     ld (flip2+1),a
+IF BYTES == 4
     ld (flip3+1),a
     ld (flip4+1),a
+ENDIF
     ld d,INK
 
-; Make 4 pages from D, for a byte's 4 pairs of pixels. B = 2 pixels of 0, C = of 1
+; Make a page from D on for each byte of a row. B = a byte with pixels of 0, C = of 1
 pages:
-    ld hl,pairs
+    ld hl,parts                     ; what a byte can be
+IFDEF PF_SCREEN6
+    ld e,0
+pg_part:
+    push hl
+    ld l,e
+    ld h,4
+    xor a
+pg_bit:                             ; each bit twice
+    add a,a
+    add a,a
+    bit 3,l
+    jr z,pg_zero
+    or 3
+pg_zero:
+    sla l
+    dec h
+    jr nz,pg_bit
+    pop hl
+    ld (hl),a
+    ld a,b
+    xor c
+    and (hl)
+    xor b
+    ld (hl),a
+    inc hl
+    inc e
+    bit 4,e
+    jr z,pg_part
+    ld c,16                         ; how often each comes in a row
+ELSE
     ld (hl),b                       ; 00
     inc hl
     ld a,b
@@ -449,11 +509,12 @@ pages:
     ld (hl),a                       ; 10
     inc hl
     ld (hl),c                       ; 11
-    ld c,64                         ; how often each comes in a row
+    ld c,64
+ENDIF
 pg_page:
     ld e,0
-    ld hl,pairs
-pg_pair:
+    ld hl,parts
+pg_next:
     ld a,(hl)
     inc hl
     ld b,c
@@ -464,8 +525,12 @@ pg_same:
     ld a,c
     add a,a
     add a,a
+IFDEF PF_SCREEN6
+    add a,a
+    add a,a
+ENDIF
     cp e
-    jr nz,pg_pair
+    jr nz,pg_next
     ld a,e                          ; then the page repeats that, but the first is full
     or a
     jr z,pg_full
@@ -482,22 +547,52 @@ pg_full:
     inc d
     srl c
     srl c
+IFDEF PF_SCREEN6
+    srl c
+    srl c
+ENDIF
     jr nz,pg_page
+    ret
+
+spread:                             ; A = a color -> A = a byte of it. Destroys L
+IFDEF PF_SCREEN6
+    and 3
+    ld l,a
+    add a,a
+    add a,a
+    or l
+ELSE
+    and $0F
+ENDIF
+    ld l,a
+    rlca
+    rlca
+    rlca
+    rlca
+    or l
     ret
 
 set_up:                             ; for pf_init
     ld bc,$00FF
     ld d,MASK
     call pages
-    ld a,$F4
+IFDEF PF_SCREEN6
+    ld a,$31                        ; the BIOS's light green on black
+ELSE
+    ld a,$F4                        ; white on blue
+ENDIF
     jp pf_set_colors
 
 first:  defw 0                      ; the address of the first line's column 0
 bank:   defb 0                      ; and register 14 for it
 page0:  defb 0
 now:    defb 0                      ; what register 14 is
-ink:    defb 0                      ; colors, twice
+ink:    defb 0                      ; bytes of the colors
 paper:  defb 0
 flip:   defb 0
-pairs:  defs 4
+IFDEF PF_SCREEN6
+parts:  defs 16
+ELSE
+parts:  defs 4
+ENDIF
 old:    defs 4

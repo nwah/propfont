@@ -12,8 +12,8 @@
 BUILD   = build
 TARGETS = atari apple2 c64
 ZTARGETS = msx zx adam
-# The MSX2's SCREEN 5 has its own libraries, for programs that define PF_SCREEN5
-SCREENS = msx-screen5
+# The MSX2's SCREEN 5 to 8 have their own libraries, for programs that define PF_SCREEN5 to 8
+SCREENS = msx-screen5 msx-screen6 msx-screen7 msx-screen8
 LIB     = $(BUILD)/propfont-atari.lib
 A2      = $(BUILD)/apple2
 A2LIB   = $(BUILD)/propfont-apple2.lib
@@ -89,8 +89,8 @@ endef
 $(foreach target,$(ZTARGETS),$(eval $(call zlibrary,$(target),$(target))))
 $(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(eval $(call zlibrary,$(target),$(target)-$(tables)k,-DPF_TABLES=$(tables)))))
 
-$(eval $(call zlibrary,msx,msx-screen5,-DPF_SCREEN5))
-$(foreach tables,2 0,$(eval $(call zlibrary,msx,msx-screen5-$(tables)k,-DPF_SCREEN5 -DPF_TABLES=$(tables))))
+$(foreach n,5 6 7 8,$(eval $(call zlibrary,msx,msx-screen$(n),-DPF_SCREEN$(n))))
+$(foreach n,5 6 7 8,$(foreach tables,2 0,$(eval $(call zlibrary,msx,msx-screen$(n)-$(tables)k,-DPF_SCREEN$(n) -DPF_TABLES=$(tables)))))
 
 # The same code for SDCC
 $(SDCCLIBS): $(BUILD)/propfont-sdcc-%.lib: $(BUILD)/propfont-%.lib tools/sdcclib.py
@@ -323,9 +323,9 @@ test-adam:
 test-zx:
 	python3 tests/run_zx.py
 
-# The MSX2's SCREEN 5
-test-screen5:
-	python3 tests/run_screen5.py
+# The MSX2's SCREEN 5 to 8
+test-msx2:
+	python3 tests/run_msx2.py
 
 test-sdcc:
 	python3 tests/run_sdcc.py
@@ -343,5 +343,5 @@ test-coco-tables:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version dist test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-screen5 \
+.PHONY: all version dist test-tables test-coco-tables madsdemo fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
         test-wrap test-coco clean
