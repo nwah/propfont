@@ -8,3 +8,8 @@ IFNDEF PF_TABLES
 ENDIF
     ASSERT PF_TABLES == 4 || PF_TABLES == 2 || PF_TABLES == 0
     defc TABLE_PAGES = PF_TABLES*4
+IFDEF PF_SCREEN5
+    defc COLOR_PAGES = 8            ; after the rest
+ELSE
+    defc COLOR_PAGES = 0
+ENDIF

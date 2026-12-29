@@ -1,9 +1,8 @@
 ; Runs the drawings in cases.bin (see run_screen5.py); the emulator stops at case_done.
     INCLUDE "propfont.inc"
     EXTERN pf_set_colors
-    PUBLIC PF_WORK, PF_COLORS, case_done, all_done, results
-    defc PF_WORK = $C000
-    defc PF_COLORS = $E800
+    PUBLIC PF_WORK, case_done, all_done, results
+    defc PF_WORK = $A000
 start:
     ld a,5
     call $005F                      ; CHGMOD

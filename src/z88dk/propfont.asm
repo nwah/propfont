@@ -126,6 +126,9 @@ ENDIF
 
 pf_init:
     call pf_set_screen
+IFDEF PF_SCREEN5
+    call set_up
+ENDIF
 IF PF_TABLES == 4
     ld hl,PF_WORK
     ld c,0                          ; shift

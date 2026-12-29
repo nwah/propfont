@@ -3,5 +3,5 @@
     PUBLIC PF_WORK
     SECTION bss_user
 buffer:
-    defs (TABLE_PAGES+4)*256+255
+    defs (TABLE_PAGES+4+COLOR_PAGES)*256+255
     defc PF_WORK = (buffer+255)/256*256
