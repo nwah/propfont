@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draw random strings with the ZX Spectrum library in z88dk-ticks and compare the whole
 screen, attributes too, with a plain model; then time typical text. Then the same for the styled
-text of pf_style. Usage: run_zx.py [--styled] [seed]   (--styled: only the styled part)"""
+text of pf_style. Usage: run_zx.py [--styled] [--tables=K] [seed]
+(--styled: only the styled part; --tables: PF_TABLES, 4, 2 or 0)"""
 import os
 import re
 import subprocess
@@ -16,7 +17,7 @@ import run_msx                  # model(), width(), serialise(), make_batch()
 from pfcol import columns
 
 DRIVER, LIB = HERE + '/zx_driver.asm', ROOT + '/src/z88dk/propfont.asm'
-OUT = os.path.join(ROOT, 'build', 'tests')
+OUT = run.out
 ORG, BASE, MOST = 0x8000, 0xA000, 0x4000    # program, cases.bin and its largest size
 BITMAP, SIZE = 6144, 6912                   # without and with the attributes
 BATCHES = run_msx.BATCHES
@@ -48,7 +49,7 @@ def assemble(styling=False):
     for old in 'app.bin', 'app.map':
         if os.path.exists(f'{work}/{old}'):
             os.remove(f'{work}/{old}')
-    subprocess.run(['z88dk-z80asm', '-b', '-m', f'-r=0x{ORG:04X}', '-D__SPECTRUM__',
+    subprocess.run(['z88dk-z80asm', '-b', '-m', f'-r=0x{ORG:04X}', '-D__SPECTRUM__', '-DPF_TABLES=' + run.TABLES,
                     f'-I{ROOT}/src/z88dk', '-O.', '-o=app.bin', DRIVER, LIB, *extra],
                    cwd=work, check=True)
     with open(work + '/app.bin', 'rb') as source:

@@ -5,7 +5,9 @@
 ; a glyph fills it, each row is finished, sent to the screen and started again in
 ; one go. Only strips at the edges, and modes the machine can't draw directly,
 ; go through a buffer.
-; Shifts are table lookups: page 2n is byte >> n, page 2n+1 is byte << (8-n).
+; Shifts are table lookups: page 2n is byte >> n, page 2n+1 is byte << (8-n). There can be
+; fewer tables, or none: see pf_tables.inc. Then a byte is rotated, and IXH and IXL are the
+; masks of its parts for this strip and the next.
 ;
 ; What depends on the machine's screen is in its screen.inc:
 ;   DIRECT_FROM, DIRECT_MODES   the modes that can be drawn directly
@@ -19,11 +21,12 @@
 ;   SCREEN_ENTER, SCREEN_LEAVE   around it all
 
     INCLUDE "propfont.inc"
+    INCLUDE "pf_tables.inc"
     EXTERN PF_WORK
 
-    defc TAB   = PF_WORK/256        ; 16 pages of shifts
-    defc GT    = TAB+16             ; glyph widths, address low, address high
-    defc CUR   = PF_WORK+$1300      ; 16 bytes each
+    defc TAB   = PF_WORK/256        ; TABLE_PAGES pages of shifts
+    defc GT    = TAB+TABLE_PAGES             ; glyph widths, address low, address high
+    defc CUR   = PF_WORK+TABLE_PAGES*256+$300 ; 16 bytes each
     defc OUTB  = CUR+16
     defc BG    = CUR+32
     defc ROWS  = 16                 ; pf_style.asm uses the rest of the last page
@@ -40,8 +43,23 @@
     defc pf_i_count3 = count3+1
     defc pf_i_count4 = count4+1
 
+IF PF_TABLES == 0
+    PUBLIC pf_i_rotate, pf_i_turn
+    defc pf_i_rotate = rotate
+    defc pf_i_turn = turn
+ENDIF
+IF PF_TABLES != 4
+    PUBLIC pf_i_startmask
+    defc pf_i_startmask = startmask
+    defc AFTER = next_shift         ; where to go on after a glyph
+ELSE
+    defc AFTER = next
+ENDIF
+
 ; One row of a strip: ROW_BEGIN completes the byte in A, ROW_END starts the next.
-; H = table page, DE = glyph, BC = cur[]
+; H = table page, DE = glyph, BC = cur[]. With fewer tables, B = table page, HL = cur[], and
+; ROW_BEGIN leaves the rotated byte in C.
+IF PF_TABLES == 4
 MACRO ROW_BEGIN
     ld a,(de)
     inc de
@@ -56,6 +74,35 @@ MACRO ROW_END
     dec h
     inc c
 ENDM
+ELSE
+IF PF_TABLES == 2
+MACRO TURNED                        ; A = the glyph's row, rotated
+    ld a,(de)
+    inc de
+    ld c,a
+    ld a,(bc)
+ENDM
+ELSE
+MACRO TURNED
+    ld a,(de)
+    inc de
+    or a                            ; many are empty
+    call nz,rotate
+ENDM
+ENDIF
+MACRO ROW_BEGIN
+    TURNED
+    ld c,a
+    and ixh
+    or (hl)
+ENDM
+MACRO ROW_END
+    ld a,c
+    and ixl
+    ld (hl),a
+    inc l
+ENDM
+ENDIF
 
 IFDEF __MSX__
     INCLUDE "../msx/screen.inc"
@@ -75,6 +122,7 @@ ENDIF
 
 pf_init:
     call pf_set_screen
+IF PF_TABLES == 4
     ld hl,PF_WORK
     ld c,0                          ; shift
 in_byte:
@@ -99,6 +147,21 @@ in_test:
     inc c
     bit 3,c
     jr z,in_byte
+ENDIF
+IF PF_TABLES == 2
+    ld l,0
+in_byte:
+    ld h,TAB
+    ld a,l
+    ld b,8
+in_page:
+    ld (hl),a
+    rrca
+    inc h
+    djnz in_page
+    inc l
+    jr nz,in_byte
+ENDIF
     ld hl,0
     ld (pf_clip_l),hl
     inc h
@@ -367,7 +430,12 @@ dr_edge:
     jp p,quit                       ; all of it right of the rectangle
     ld a,l
     and 7
+IF PF_TABLES == 4
     call set_shift
+ELSE
+    ld (shift+1),a
+    ld (text+1),ix                  ; the masks go there
+ENDIF
     sra h                           ; column = x / 8
     rr l
     sra h
@@ -479,7 +547,7 @@ dr_three:
 dr_whole:
     ld (tocross+1),hl
     ld (tocross2+1),hl
-    ld hl,next
+    ld hl,AFTER
     ld (after+1),hl
     ld hl,CUR
     ld b,ROWS
@@ -490,9 +558,39 @@ dr_clear:
     djnz dr_clear
 
 ; ---- the loop over the string
+IF PF_TABLES != 4
+next_shift:                         ; rotate by the glyph's shift, and set the masks
+    ld a,(shift+1)
+IF PF_TABLES == 2
+    ld c,a
+    add a,TAB
+    ld (page+1),a
+    ld a,c
+ELSE
+    call turn
+ENDIF
+    ld hl,startmask
+    add a,l
+    ld l,a
+    jr nc,ns_same
+    inc h
+ns_same:
+    ld a,(hl)
+    ld ixh,a
+    cpl
+    ld ixl,a
+ENDIF
 next:
+IF PF_TABLES == 4
     ld a,(ix+0)
     inc ix
+ELSE
+text:
+    ld hl,0
+    ld a,(hl)
+    inc hl
+    ld (text+1),hl
+ENDIF
     or a
     jp z,finish
 first3:
@@ -513,24 +611,34 @@ shift:
     cp 8
     jr nc,crosses
     ld (shift+1),a                  ; the glyph ends in this strip
+IF PF_TABLES == 4
     add a,a
     add a,TAB
 page:
     ld h,0
     ld (page+1),a
     ld bc,CUR
+ELSE
+IF PF_TABLES == 2
+    ld a,(page+1)
+    ld b,a
+ENDIF
+    ld hl,CUR
+ENDIF
 toinside:
     jp 0
 crosses:                            ; the glyph fills it
     sub 8
     jp m,wide
     ld (shift+1),a
+IF PF_TABLES == 4
     add a,a
     add a,TAB
     ld hl,page+1
     ld b,(hl)
     ld (hl),a
     ld h,b
+ENDIF
 tocross:
     jp 0
 
@@ -549,9 +657,17 @@ crskip:
     jr nc,cross
     inc d
 
-; Finish the strip. H = table page, DE = glyph
+; Finish the strip. DE = glyph, H = table page if there are all
 cross:
+IF PF_TABLES == 4
     ld bc,CUR
+ELSE
+IF PF_TABLES == 2
+page:
+    ld b,0
+ENDIF
+    ld hl,CUR
+ENDIF
 column:
     ld a,0
 inner1:
@@ -563,12 +679,12 @@ inner2:
 seg1:
     call 0
 more2:
-    jr moved                        ; or ld l,n when there is a second cell
+    jr moved                        ; or ld l,n (cp n) when there is a second cell
     CELL2
 seg2:
     call 0
 more3:
-    jr moved                        ; or ld l,n
+    jr moved                        ; or the same
     CELL3
 seg3:
     call 0
@@ -622,17 +738,20 @@ count5:
     ld (piece+1),a
     ld hl,wide_more
     ld (after+1),hl
+IF PF_TABLES == 4
     ld a,(page+1)
     ld h,a
+ENDIF
 tocross2:
     jp 0
 wide_more:
-    ld hl,next
+    ld hl,AFTER
     ld (after+1),hl
 piece:
     ld l,0
     jp glyph
 
+IF PF_TABLES == 4
 ; A = shift: set it and its table page
 set_shift:
     ld (shift+1),a
@@ -640,6 +759,46 @@ set_shift:
     add a,TAB
     ld (page+1),a
     ret
+ENDIF
+IF PF_TABLES == 0
+; A = shift -> rotate turns by it. Only destroys HL and F.
+turn:
+    push af
+    ld hl,turns
+    add a,l
+    ld l,a
+    jr nc,tu_same
+    inc h
+tu_same:
+    ld a,(hl)
+    ld (rotate+1),a
+    pop af
+    ret
+
+; Rotate A right by the current shift. Only destroys F.
+rotate:
+    jr turn0
+turn4:
+    rrca
+turn3:
+    rrca
+turn2:
+    rrca
+turn1:
+    rrca
+turn0:
+    ret
+turn5:                              ; or the shorter way, to the left
+    rlca
+turn6:
+    rlca
+turn7:
+    rlca
+    ret
+turns:
+    defb turn0-rotate-2, turn1-rotate-2, turn2-rotate-2, turn3-rotate-2
+    defb turn4-rotate-2, turn5-rotate-2, turn6-rotate-2, turn7-rotate-2
+ENDIF
 
 ; HL = HL + B * DE
 times:
@@ -670,7 +829,11 @@ strip:
 
 branch:                             ; A = opcode for more2 and more3
     or a
+IF PF_TABLES == 4
     ld a,$2E                        ; ld l,n
+ELSE
+    ld a,$FE                        ; cp n: L is in use
+ENDIF
     ret nz
     ld a,$18                        ; jr
     ret
@@ -783,11 +946,17 @@ blend_erase:
 
 ; ---------------------------------------------------------------- unrolled rows
 
+IF PF_TABLES == 4
     defc S_INSIDE    = 7            ; bytes a row
     defc S_COMPOSE   = 15
+ELSE
+    defc S_INSIDE    = 9-PF_TABLES   ; 7 or 9
+    defc S_COMPOSE   = 20-PF_TABLES  ; 18 or 20
+ENDIF
 
 inside:                             ; add the glyph's row to the unfinished byte
     REPT 16
+IF PF_TABLES == 4
     ld a,(de)
     inc de
     ld l,a
@@ -795,16 +964,28 @@ inside:                             ; add the glyph's row to the unfinished byte
     or (hl)
     ld (bc),a
     inc c
+ELSE
+    TURNED                          ; the glyph ends here: no part for the next one
+    or (hl)
+    ld (hl),a
+    inc l
+ENDIF
     ENDR
 inside_end:
-    jp next
+    jp AFTER
 
 compose:                            ; complete the byte into outb[], start the next
     REPT 16
     ROW_BEGIN
+IF PF_TABLES == 4
     set 4,c
     ld (bc),a
     res 4,c
+ELSE
+    set 4,l
+    ld (hl),a
+    res 4,l
+ENDIF
     ROW_END
     ENDR
 compose_end:

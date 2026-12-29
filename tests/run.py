@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Draw random strings with the library in sim65 and compare every pixel with a
 plain model; then time typical text. Then the same for the styled text of pf_style.
-Usage: run.py [--mads] [--styled] [seed]   (--styled: only the styled part; --mads: the
-version for MADS, not cc65)"""
+Usage: run.py [--mads] [--styled] [--tables=K] [seed]   (--styled: only the styled part;
+--mads: the version for MADS, not cc65; --tables: PF_TABLES, 4, 2 or 0)"""
 import os, random, re, subprocess, sys
 import mads
 from multiprocessing import Pool
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
 MADS = '--mads' in sys.argv
-out = os.path.join(root, 'build', 'tests', 'mads' if MADS else ''); os.makedirs(out, exist_ok=True)
+TABLES = next((a[9:] for a in sys.argv if a.startswith('--tables=')), '4')
+out = os.path.join(root, 'build', 'tests', 'mads' if MADS else '',
+                   '' if TABLES == '4' else 'tables' + TABLES)
+os.makedirs(out, exist_ok=True)
 LINES, W = 64, 320
 STYLED_ONLY = '--styled' in sys.argv
-ARGS = [a for a in sys.argv[1:] if a not in ('--styled', '--mads')]
+ARGS = [a for a in sys.argv[1:] if a not in ('--styled', '--mads', '--tables=' + TABLES)]
 SEED = int(ARGS[0]) if ARGS else 1
 BOLD, ITALIC, UNDERLINE, STRIKE, OUTLINE, DIM = 1, 2, 4, 8, 16, 32
 rnd = random.Random(SEED)
@@ -45,7 +48,7 @@ def font_bytes(f):
 
 def library(d, *sources):
     """What cl65 needs to link with the library: these sources, or the version for MADS"""
-    return mads.library(d) if MADS else [f'{root}/src/{s}.s' for s in sources]
+    return mads.library(d, TABLES) if MADS else [f'{root}/src/{s}.s' for s in sources]
 
 def styled(f, text, x, style, y=0, odd=1):
     """Styled text as plain text: a font of one glyph, the whole line, the text that
@@ -126,7 +129,8 @@ def build(cases, fonts, fill, name, styling=False):
         s += [' .byte ' + ','.join(map(str, v[k:k+32])) for k in range(0, len(v), 32)]
     d = os.path.join(out, name); os.makedirs(d, exist_ok=True)
     open(d + '/cases.inc', 'w').write('\n'.join(s) + '\n')
-    extra = ['--asm-define', 'STYLED=1'] if styling else []
+    extra = ['--asm-define', 'PF_TABLES=' + TABLES]
+    if styling: extra += ['--asm-define', 'STYLED=1']
     sources = ['cc65/propfont'] + (['cc65/pf_style'] if styling else [])
     subprocess.run(['cl65', '-t', 'sim6502', '-o', d + '/t', '--asm-include-dir', d,
                     '--asm-include-dir', root + '/src/cc65', '--asm-define', '__ATARI__=1', '--asm-define', f'LINES={LINES}',
@@ -176,7 +180,7 @@ def charset_test():
         ''.join(' .byte ' + ','.join(map(str, c)) + '\n' for c in sets))
     subprocess.run(['cl65', '-t', 'sim6502', '-o', d + '/t', '--asm-include-dir', d,
                     '--asm-include-dir', root + '/src/cc65', '--asm-define', '__ATARI__=1',
-                    '--obj-path', d, here + '/charset_driver.s',
+                    '--asm-define', 'PF_TABLES=' + TABLES, '--obj-path', d, here + '/charset_driver.s',
                     *library(d, 'atari/pf_charset', 'cc65/propfont')], check=True, cwd=d)
     got = subprocess.run(['sim65', d + '/t'], capture_output=True).stdout
     want = b''

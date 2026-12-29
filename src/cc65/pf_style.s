@@ -11,6 +11,9 @@
 
 .include "propfont.inc"
 .include "pf_style.inc"
+.ifndef PF_TABLES
+PF_TABLES = 4                   ; the same as for propfont.s
+.endif
 
 .importzp pf_zp_free, pf_zp_now, pf_zp_later
 .import pf_i_first, pf_i_count, pf_i_pieces, pf_i_height, pf_i_widths, pf_i_page
@@ -28,6 +31,37 @@ PIXELS  = 8
 ALL     = $FF
 DOTS    = $55                   ; at odd ones
 .endif
+.if PF_TABLES <> 4
+.import pf_i_set_shift
+.if PF_TABLES = 0
+.import pf_i_rotate
+.endif
+.endif
+
+; Y = a byte of pixels -> A = its part for this column, or for the next. Keep X and Y.
+.macro TURNED
+.if PF_TABLES = 0
+        tya
+        jsr pf_i_rotate
+.else
+        lda (now),y
+.endif
+.endmacro
+.macro THIS_PART
+        TURNED
+.if PF_TABLES <> 4
+        and later
+.endif
+.endmacro
+.macro NEXT_PART
+.if PF_TABLES = 4
+        lda (later),y
+.else
+        TURNED
+        and later+1
+.endif
+.endmacro
+
 ROWS    = PF_MAX_HEIGHT
 COLUMNS = 16
 
@@ -182,11 +216,11 @@ get_style:
 row:    ldy glyph
         lda (ptr),y
         tay
-        lda (now),y
+        THIS_PART
         ora part,x
 .if fills
         sta out,x
-        lda (later),y
+        NEXT_PART
 .endif
         sta part,x
         lda ptr
@@ -413,6 +447,9 @@ take_part:
         rts
 
 ; A = shift, 0 to PIXELS-1 -> now, later = its tables
+.if PF_TABLES <> 4
+set_shift = pf_i_set_shift
+.else
 set_shift:
         clc
         adc pf_i_page
@@ -422,6 +459,7 @@ set_shift:
 .endif
         sta later+1
         rts
+.endif
 
 ; Style out[] and put it in strip[]. A = its pixels that are inside the text.
 ; Carry set: the rest is right of the clip rectangle.
@@ -435,11 +473,16 @@ put_column:
         lda bold
         beq @edge
 :       ldy out,x
+.if PF_TABLES = 4
         tya
         ora (now),y
+.else
+        THIS_PART
+        ora out,x
+.endif
         ora smear,x
         sta out,x
-        lda (later),y
+        NEXT_PART
         sta smear,x
         dex
         bpl :-
@@ -447,16 +490,16 @@ put_column:
         beq @lines
         ldx last
 :       ldy out,x               ; the shape, 1 pixel to the right
-        lda (now),y
+        THIS_PART
         ora edge1,x
         sta mid,x
-        lda (later),y
+        NEXT_PART
         sta edge1,x
         dex
         bpl :-
         ldx last
 :       ldy mid,x               ; the pixels right of it
-        lda (now),y
+        THIS_PART
         ora edge2,x
         ora out,x               ; left,
         ora mid-1,x             ; below and above,
@@ -464,7 +507,7 @@ put_column:
         ora mid,x               ; and without its own
         eor mid,x
         sta out,x
-        lda (later),y
+        NEXT_PART
         sta edge2,x
         dex
         bpl :-
@@ -533,9 +576,9 @@ put_column:
         sta slant
 @shift: jsr set_shift
 @row:   ldy out,x
-        lda (later),y
+        NEXT_PART
         pha
-        lda (now),y
+        THIS_PART
         ora slip,x
         ldy at
         sta strip,y

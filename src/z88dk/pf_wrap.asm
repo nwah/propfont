@@ -6,7 +6,8 @@
     EXTERN PF_WORK, pf_i_first1, pf_i_count1, pf_i_wide_width
     PUBLIC pf_i_wrap_extra
 
-    defc GT = PF_WORK/256+16        ; the core's table of glyph widths
+    INCLUDE "pf_tables.inc"
+    defc GT = PF_WORK/256+TABLE_PAGES        ; the core's table of glyph widths
 
 ; During the loop: HL = text, DE = its place in the buffer, B = room left there, C =
 ;   bit 0: in a run of spaces

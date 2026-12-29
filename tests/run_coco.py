@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draw random strings with the CoCo library in XRoar and compare the whole screen with a
 plain model; then time typical text. Then the same for the styled text of pf_style.
-Usage: run_coco.py [--styled] [seed]   (--styled: only the styled part)"""
+Usage: run_coco.py [--styled] [--tables=0] [seed]
+(--styled: only the styled part; --tables=0: without the shift tables)"""
 import contextlib
 import os
 import re
@@ -20,9 +21,10 @@ import run_msx                  # model(), width(), serialise(), make_batch()
 from pfcol import columns
 
 SOURCES = 'tests/coco_driver.asm', 'src/cmoc/propfont.asm'      # relative: see assemble()
-BUILD = 'build/tests/coco'
+TABLES = [] if run.TABLES == '4' else ['-DPF_TABLES=' + run.TABLES]
+BUILD = os.path.relpath(run.out, ROOT) + '/coco'
 STYLE_SOURCE = 'src/cmoc/pf_style.asm'
-OUT = os.path.join(ROOT, 'build', 'tests')
+OUT = run.out
 XROAR = '/Applications/XRoar/XRoar.app/Contents/MacOS/xroar'
 BASE, MOST = 0x5E00, 0x1F00             # cases.bin and its largest size
 SIZE = 6144                             # the screen
@@ -86,7 +88,7 @@ def assemble(styling=False):
     objects = []
     for source in sources:
         objects.append(f'{directory}/{os.path.splitext(os.path.basename(source))[0]}.o')
-        build('lwasm', '--format=obj', '--pragma=forwardrefmax', '-Isrc/cmoc', *defines,
+        build('lwasm', '--format=obj', '--pragma=forwardrefmax', '-Isrc/cmoc', *defines, *TABLES,
               '-o', objects[-1], source)
     with open(f'{ROOT}/{directory}/test.link', 'w') as target:
         target.write(LINK_SCRIPT)

@@ -7,8 +7,11 @@ PIXELS      = 7                 ; in a byte
 ALL         = $7F               ; a byte with all of them set
 SCRATCH     = 40                ; longest line in bytes
 TABLE_PAGES = 7
+.assert PF_TABLES = 4, error, "PF_TABLES is for 8-pixel bytes: these tables are half the size already"
 
-.macro SET_SHIFT                ; A = page + shift, carry clear -> now, later
+.macro SET_SHIFT                ; A = shift -> now, later
+        clc
+        adc page
         sta now+1
         sta later+1
 .endmacro

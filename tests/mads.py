@@ -3,7 +3,7 @@ with an object file that gives its addresses to the ca65 drivers.
 MADS is mads on PATH, or what the environment variable MADS says."""
 import os, subprocess
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CODE, BSS, DRIVER = 0x0200, 0x1300, 0x2600
+CODE, BSS, DRIVER = 0x0200, 0x1400, 0x2700
 FILES = 'propfont', 'pf_charset', 'pf_style', 'pf_wrap', 'pf_box'
 ZERO_PAGE = 'pf_ptr', 'pf_str', 'pf_x', 'pf_y'
 CONFIG = f'''SYMBOLS {{ __EXEHDR__: type = import; }}
@@ -25,10 +25,10 @@ SEGMENTS {{
 }}
 '''
 
-def library(d):
+def library(d, tables='4'):
     """Assemble it in directory d; return what cl65 needs to link with it"""
     with open(d + '/library.asm', 'w') as f:
-        f.write(f' opt h-\nPF_BSS = {BSS}\n org {CODE}\n' +
+        f.write(f' opt h-\nPF_BSS = {BSS}\nPF_TABLES = {tables}\n org {CODE}\n' +
                 ''.join(f" icl '{name}.asm'\n" for name in FILES) +
                 f' ert *>{BSS}\n ert ?pf_bss>{DRIVER}\n')
     done = subprocess.run([os.environ.get('MADS', 'mads'), 'library.asm', f'-i:{root}/src/mads',

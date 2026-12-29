@@ -12,6 +12,8 @@
 ;       PF_BSS                  ; where the variables and tables go: 4180 bytes, or 4753 with all
 ;                               ; the optional files, best at a page boundary. If not defined, they
 ;                               ; are right after each file's code
+;       PF_TABLES               ; K of shift tables: 4 if not defined. 2 is about 9% slower and
+;                               ; 0, no tables, 25-55%
 ;
 ; Every routine destroys A, X and Y. Set the zero-page parameters, then JSR. Not reentrant.
 ;
@@ -32,8 +34,8 @@
 ; .local blocks (pf, pf_st, pf_ch, pf_wr, pf_bx), out of the way of your labels.
 
 PF_VERSION_MAJOR = 0
-PF_VERSION_MINOR = 2
-PF_VERSION_PATCH = 3
+PF_VERSION_MINOR = 3
+PF_VERSION_PATCH = 0
 
 PF_SCREEN_WIDTH  = 320
 PF_SCREEN_HEIGHT = 192
@@ -48,6 +50,11 @@ PF_ERASE  = 4                   ; clear text pixels, keep the background
         .ifndef PF_ZP
 PF_ZP = $80
         .endif
+
+        .ifndef PF_TABLES
+PF_TABLES = 4
+        .endif
+        ert PF_TABLES<>4&&PF_TABLES<>2&&PF_TABLES<>0
 
 pf_ptr = PF_ZP
 pf_str = PF_ZP+2
@@ -64,13 +71,39 @@ pf_y   = PF_ZP+6
 
         .local pf
 
+        .macro SET_SHIFT        ; A = shift -> now or rotate, and later. Keeps X
+        .if PF_TABLES=4
+        clc
+        adc #>tables
+        sta now+1
+        adc #8
+        sta later+1
+        .else
+        tay
+        .if PF_TABLES=2
+        clc
+        adc #>tables
+        sta now+1
+        .else
+        lda turnlo,y
+        sta rotate+1
+        lda turnhi,y
+        sta rotate+2
+        .endif
+        lda startmask,y         ; the pixels for this screen byte
+        sta later
+        eor #$FF                ; and for the next one
+        sta later+1
+        .endif
+        .endm
+
 ROWS    = PF_MAX_HEIGHT
 
 dst     = PF_ZP+8               ; 2*ROWS: screen line of each row
 cur     = dst+2*ROWS            ; ROWS
 out     = cur+ROWS              ; ROWS
 now     = out+ROWS              ; tables for the current shift: this screen byte's part
-later   = now+2                 ; and the next one's
+later   = now+2                 ; and the next one's. With fewer tables, both masks
 shift   = later+2
 nshift  = shift+1
 col     = nshift+1
@@ -398,11 +431,7 @@ dr_clear
 ; ---- the loop over the string
 advance lda nshift
         sta shift
-        clc
-        adc #>tables
-        sta now+1
-        adc #8
-        sta later+1
+        SET_SHIFT
 next    ldy sidx
         lda (pf_str),y
         beq finish
@@ -601,9 +630,13 @@ line_mul
         sta pf_ptr+1
         rts
 
-; Page n of the tables is byte >> n, page n+8 is byte << (8-n), what is left for
-; the next screen byte.
+; PF_TABLES is how many K of tables there are, for more speed or more memory:
+;   4  page n is byte >> n, page n+8 is byte << (8-n), what is left for the next
+;      screen byte
+;   2  page n is byte rotated right n times, which has both parts: masks take them apart
+;   0  none: code rotates the byte
 build_tables
+        .if PF_TABLES=4
         lda #0
         sta now                 ; the pages are aligned: low bytes stay 0
         sta later
@@ -637,7 +670,66 @@ bt_byte lda (tmp),y
         bne bt_byte
         dex
         bne bt_page
+        .endif
+        .if PF_TABLES=2
+        lda #0
+        sta now                 ; the pages are aligned: low bytes stay 0
+        sta tmp
+        ldx #>tables
+        stx now+1
+        tay
+bt_id   tya                     ; shift 0: the byte itself
+        sta (now),y
+        iny
+        bne bt_id
+        ldx #7
+bt_page lda now+1               ; each next page is turned one more
+        sta tmp+1
+        inc now+1
+bt_byte lda (tmp),y
+        lsr @
+        bcc @+
+        ora #$80
+@       sta (now),y
+        iny
+        bne bt_byte
+        dex
+        bne bt_page
+        .endif
         rts
+
+        .if PF_TABLES=0
+; Rotate A right by the current shift. Keeps X and Y.
+rotate  jmp $FFFF
+turn3   asl @                   ; 5 to the left: 1, and on to 4
+        adc #0
+turn4   asl @                   ; each three of these turn it 2 to the left
+        adc #$80
+        rol @
+turn6   asl @
+        adc #$80
+        rol @
+turn0   rts
+turn5   asl @
+        adc #$80
+        rol @
+turn7   asl @
+        adc #0
+        rts
+turn2   lsr @
+        bcc turn1
+        ora #$80
+turn1   lsr @
+        bcc @+
+        ora #$80
+@       rts
+        .endif
+
+        .if PF_TABLES<>4
+style_shift                     ; for pf_style.asm: A = shift. Keeps X
+        SET_SHIFT
+        rts
+        .endif
 
 ; A/X = x -> A = x / 8 rounded down, Y = the rest. Destroys tmp.
 column  pha
@@ -662,18 +754,38 @@ column  pha
 ; :1 counts from 0, for row 15, up to 15, for row 0. (A repeated macro must get a plain #:
 ; an expression with it is the same number every time.)
 
-        .macro ROW_INSIDE       ; add the glyph's row to the unfinished byte
+; With fewer tables, the byte is rotated. In a glyph that ends in this byte the part for
+; the next one is empty, so only ROW_CROSS needs the masks.
+        .macro TURNED           ; A = the glyph's row, shifted or rotated
+        .if PF_TABLES<>0
         ldy $FFFF,x             ; the font's row, set by pf_set_font
         lda (now),y
+        .else
+        lda $FFFF,x
+        beq empty               ; many are
+        jsr rotate
+empty
+        .endif
+        .endm
+        .macro ROW_INSIDE       ; add the glyph's row to the unfinished byte
+        TURNED
         ora cur+ROWS-1-:1
         sta cur+ROWS-1-:1
         .endm
         .macro ROW_CROSS        ; complete the byte, start the next one
-        ldy $FFFF,x
-        lda (now),y
+        TURNED
+        .if PF_TABLES=4
         ora cur+ROWS-1-:1
         sta out+ROWS-1-:1
         lda (later),y
+        .else
+        tay
+        and later
+        ora cur+ROWS-1-:1
+        sta out+ROWS-1-:1
+        tya
+        and later+1
+        .endif
         sta cur+ROWS-1-:1
         .endm
         .macro ROW_SAVE
@@ -713,8 +825,18 @@ column  pha
         sta (dst+2*(ROWS-1-:1)),y
         .endm
 
-S_INSIDE  = 9                   ; bytes a row
+        .if PF_TABLES=4         ; bytes a row
+S_INSIDE  = 9
 S_CROSS   = 13
+        .endif
+        .if PF_TABLES=2
+S_INSIDE  = 9
+S_CROSS   = 17
+        .endif
+        .if PF_TABLES=0
+S_INSIDE  = 12
+S_CROSS   = 20
+        .endif
 S_SAVE    = 5
 S_RESTORE = 11
 S_OR      = 6
@@ -751,6 +873,10 @@ f_era   :ROWS ROW_ERASE #
         ert *-f_era<>ROWS*S_ERASE
         rts
 
+        .if PF_TABLES=0
+turnlo  .byte <turn0,<turn1,<turn2,<turn3,<turn4,<turn5,<turn6,<turn7
+turnhi  .byte >turn0,>turn1,>turn2,>turn3,>turn4,>turn5,>turn6,>turn7
+        .endif
 startmask
         .byte $FF,$7F,$3F,$1F,$0F,$07,$03,$01
 endmask .byte $00,$80,$C0,$E0,$F0,$F8,$FC,$FE,$FF
@@ -781,8 +907,10 @@ flhi    :ROWS .byte >[f_or+[ROWS-1-#]*S_OR]
 code_end = *
         org PF_BSS
         .endif
-tables  = [*+255]&$FF00         ; 16 pages, from the first page boundary
-        org tables+16*256
+        .if PF_TABLES<>0
+tables  = [*+255]&$FF00         ; from the first page boundary
+        org tables+PF_TABLES*1024
+        .endif
         .def :pf_clip_l = *
         .ds 2
         .def :pf_clip_r = *

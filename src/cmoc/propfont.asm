@@ -5,7 +5,8 @@
 * a byte goes to the screen once, when it is full. To complete it, a glyph byte is
 * multiplied by 2^(8-shift): A is the part for this screen byte, B what is left for the
 * next one. A glyph that ends inside the byte only needs the first part, and gets it
-* from a table, which is quicker.
+* from a table, which is quicker. Assembled with -DPF_TABLES=0, there are no tables, and
+* it is multiplied too: 1.75K less memory.
 * Rows are unrolled from 15 down to 0 and entered at the number of visible rows: row 0
 * is the first one inside the clip rectangle, not always the glyph's first.
 *
@@ -13,6 +14,10 @@
 
 PF_CORE equ     1
         INCLUDE "propfont.inc"
+
+        IFNDEF  PF_TABLES
+PF_TABLES equ   2               ; K of shift tables, rounded up: 2 or 0
+        ENDC
 
 STRIDE  equ 32
 BIAS    equ 128                 ; makes the offsets of rows 0-7 fit in 8 bits
@@ -40,7 +45,11 @@ top     equ 52                  ; the first of them
 piece   equ 53                  ; next piece of a wide glyph
 left    equ 54
 * The optional pf_style.asm uses the rest of this page, from 64
+        IFNE    PF_TABLES
 WORK    equ 8*256
+        ELSE
+WORK    equ 256
+        ENDC
 
 pf_init         EXPORT
 pf_set_screen   EXPORT
@@ -95,6 +104,7 @@ pf_init pshs    u,dp
         sta     >dpage
         tfr     a,dp
         sta     <page
+        IFNE    PF_TABLES
         ldb     #$80
         stb     <now+1
         inca
@@ -112,6 +122,7 @@ in_more lda     -256,u
         sta     ,u+
         leax    -1,x
         bne     in_more
+        ENDC
 
         clr     >count+1        ; no font
         ldd     #0
@@ -385,8 +396,14 @@ ed_end  puls    u,y,dp,pc
 * ---- the loop over the string. At shift 0, cur[] is not used and can hold anything.
 advance ldb     <nshift
         stb     <shift
+        IFNE    PF_TABLES
         addb    <page
         stb     <now
+        ELSE
+        ldx     #powers
+        ldb     b,x
+        stb     <mult
+        ENDC
 next    ldx     <str
         ldb     ,x+
         beq     finish
@@ -411,7 +428,9 @@ ghin    lda     #0
         tfr     d,u
         ldb     <shift
         beq     toin0
+        IFNE    PF_TABLES
         ldx     <now
+        ENDC
 toin    jmp     >0
 toin0   jmp     >0
 
@@ -425,9 +444,11 @@ ghcr    lda     #0
         tfr     d,u
         ldb     <shift
         beq     cr_zero
+        IFNE    PF_TABLES
         ldx     #powers
         ldb     b,x
         stb     <mult
+        ENDC
         dec     <run
         bmi     toout
 tocr    jmp     >0
@@ -508,12 +529,22 @@ ma_none rts
 
 * ---------------------------------------------------------------- unrolled rows
 
+        IFNE    PF_TABLES
 INSIDE  MACRO                   ; add the glyph's row to the unfinished byte
         ldb     {1},u
         lda     b,x
         ora     <cur+{1}
         sta     <cur+{1}
         ENDM
+        ELSE
+INSIDE  MACRO
+        lda     {1},u
+        ldb     <mult
+        mul
+        ora     <cur+{1}
+        sta     <cur+{1}
+        ENDM
+        ENDC
 INSIDE0 MACRO                   ; the same at shift 0
         lda     {1},u
         sta     <cur+{1}

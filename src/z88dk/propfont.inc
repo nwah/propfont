@@ -5,8 +5,8 @@
 ; On the MSX, pf_draw enables interrupts. The Adam needs z88dk's NMI handler.
 
     defc PF_VERSION_MAJOR = 0
-    defc PF_VERSION_MINOR = 2
-    defc PF_VERSION_PATCH = 3
+    defc PF_VERSION_MINOR = 3
+    defc PF_VERSION_PATCH = 0
 
 IFDEF __MSX__
     defc PF_SCREEN = $0000  ; the pattern table in VRAM, as set by the BIOS ($2000 also works)
@@ -35,8 +35,8 @@ IFDEF __MSX__
 ENDIF
     GLOBAL pf_clip_l, pf_clip_r, pf_clip_t, pf_clip_b
 
-; The library needs 5K of RAM on a 256-byte boundary. It takes its own, unless the
-; program says where:
+; The library needs 5K of RAM on a 256-byte boundary, 3K with half the shift tables or 1K
+; with none (see pf_tables.inc). It takes its own, unless the program says where:
 ;   PUBLIC PF_WORK
 ;   defc PF_WORK = $C000
 
