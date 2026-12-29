@@ -105,7 +105,11 @@ ENDM
 ENDIF
 
 IFDEF __MSX__
+IFDEF PF_SCREEN5
+    INCLUDE "../msx/screen5.inc"
+ELSE
     INCLUDE "../msx/screen.inc"
+ENDIF
 ELSE
 IFDEF __SPECTRUM__
     INCLUDE "../zx/screen.inc"
@@ -168,7 +172,11 @@ ENDIF
     ld (pf_clip_r),hl
     xor a
     ld (pf_clip_t),a
+IFDEF PF_SCREEN5
+    ld a,212
+ELSE
     ld a,192
+ENDIF
     ld (pf_clip_b),a
     call pf_set_clip
     ld a,PF_COPY
