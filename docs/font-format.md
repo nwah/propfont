@@ -62,6 +62,8 @@ glyph's own column; the others are in extra columns after the last glyph.
 A 12-pixel glyph using extra piece 0 has 136 as its own width, and 4 as the width
 in column `count`. A glyph can be up to 255 pixels wide.
 
+Glyphs that end the same can share their last pieces. `tools/pfstretch.py` does that.
+
 ## Loading on the Atari
 
 The library doesn't read files: get the whole font into memory, then pass its
