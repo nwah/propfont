@@ -1,6 +1,7 @@
 ; C bindings for sccz80 and zsdcc, see propfont.h
 
     INCLUDE "propfont.inc"
+    INCLUDE "pf_modes.inc"
     PUBLIC _pf_init, _pf_set_screen, _pf_set_font, _pf_set_mode, _pf_set_clip
     PUBLIC _pf_draw, _pf_text_width
 
@@ -27,28 +28,19 @@ _pf_set_clip:
     ld (pf_clip_l),hl
     jp pf_set_clip
 
-IFDEF PF_BITMAP
-    PUBLIC _pf_set_colors
+IFDEF PF_MULTI
+    PUBLIC _pf_set_graphics, _pf_set_colors
+_pf_set_graphics:
+    ld a,l
+    jp pf_set_graphics
+
 _pf_set_colors:
     pop hl
     pop bc                          ; background
     pop de                          ; text
     push hl
-IFDEF PF_SCREEN8
     ld d,e
     ld e,c
-ELSE
-    ld a,e
-    rlca
-    rlca
-    rlca
-    rlca
-    and $F0
-    ld e,a
-    ld a,c
-    and $0F
-    or e
-ENDIF
     jp pf_set_colors
 ENDIF
 

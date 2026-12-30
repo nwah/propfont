@@ -1,4 +1,4 @@
-; The MSX2's SCREEN 8, for ../z88dk/propfont.asm: 256x212, a byte a pixel. A line is 256 bytes, so
+; The MSX2's SCREEN 8, for pf_screen8.asm: 256x212, a byte a pixel. A line is 256 bytes, so
 ; a strip is 8 bytes a row. The address on the VDP's port is 14 bits: register 14 has the rest,
 ; which changes every 64 lines. A cell of 8 lines never crosses that.
 ; PF_WORK has a page more, which turns 4 pixels into 4 bytes in the text's and background's color.
@@ -20,22 +20,6 @@ MACRO SET_ADDRESS                   ; DE = address, with bit 14 for writing. Des
     out (CTRL),a
 ENDM
 
-MACRO SCREEN_ENTER
-    exx
-    push hl
-    push de
-    push bc
-    exx
-ENDM
-MACRO SCREEN_LEAVE
-    xor a                           ; as the BIOS expects it
-    call set_bank
-    exx
-    pop bc
-    pop de
-    pop hl
-    exx
-ENDM
 MACRO CELL1
     exx
     call to_cell
@@ -58,7 +42,7 @@ ENDM
 MACRO SKIP_COLUMN
 ENDM
 
-pf_set_screen:                      ; L = page, 0-1
+set_page:                           ; L = page, 0-1
     ld a,l
     add a,a
     add a,a
@@ -349,13 +333,13 @@ rules:                              ; P, Q, R
     defb $00,$00,$00                ; XOR: only R counts
     defb $00,$00,$00                ; ERASE: the background's color, where there is text
 
-set_up:                             ; for pf_init
+set_up:                             ; the colors to start with
     ld de,$FF03
-    ; fall into pf_set_colors
+    ; fall into set_colors
 
-; D = text's color, E = background's. pf_init makes them white on blue. Destroys AF, BC, DE, HL.
+; D = text's color, E = background's. Destroys AF, BC, DE, HL.
 ; PF_XOR swaps these two colors, and others as it goes.
-pf_set_colors:
+set_colors:
     ld a,e
     ld (paper),a
     ld a,d

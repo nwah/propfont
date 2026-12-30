@@ -1,7 +1,8 @@
 # propfont: proportional text for the Atari 8-bit, Apple II, C64, MSX, ZX Spectrum, Coleco Adam and CoCo.
 # make builds everything that the installed compilers can: cc65 for atari, apple2 and c64,
 # z88dk for msx, zx and adam, cmoc and lwtools for coco. make TARGET=zx (or another) builds
-# only that library, as build/propfont-$(TARGET).lib (libpropfont-coco.a for coco). Its header is propfont.h in src/cc65,
+# only that library, as build/propfont-$(TARGET).lib (libpropfont-coco.a for coco). TARGET=atari-all,
+# msx-all and coco-all are the ones with all of the machine's bitmap modes. The header is propfont.h in src/cc65,
 # src/z88dk or src/cmoc. The version for MADS in src/mads is source to include, with nothing to
 # build but its demos.
 # All but the apple2 and coco libraries come with fewer shift tables, for less memory and speed:
@@ -12,28 +13,27 @@
 BUILD   = build
 TARGETS = atari apple2 c64
 ZTARGETS = msx zx adam
-# The MSX2's SCREEN 5 to 8 have their own libraries, for programs that define PF_SCREEN5 to 8
-SCREENS = msx-screen5 msx-screen6 msx-screen7 msx-screen8
 LIB     = $(BUILD)/propfont-atari.lib
 A2      = $(BUILD)/apple2
 A2LIB   = $(BUILD)/propfont-apple2.lib
 C64     = $(BUILD)/c64
 C64LIB  = $(BUILD)/propfont-c64.lib
 SMALL   = $(foreach target,atari c64,$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
-# The Atari's GRAPHICS 15 and 7, for programs that define PF_COLOR
-COLORLIB = $(BUILD)/propfont-atari-color.lib
-COLORLIBS = $(COLORLIB) $(BUILD)/propfont-atari-color-2k.lib $(BUILD)/propfont-atari-color-0k.lib
-ZSMALL  = $(foreach target,$(ZTARGETS) $(SCREENS),$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
+# The library for all of the Atari's bitmap modes
+ALLLIB  = $(BUILD)/propfont-atari-all.lib
+# and of the MSX's
+MSXALL  = $(BUILD)/propfont-msx-all.lib
+ZSMALL  = $(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(BUILD)/propfont-$(target)-$(tables)k.lib))
 CORE    = src/cc65
 ZCORE   = src/z88dk
 SDCCTARGETS = msx zx
-SDCCLIBS = $(foreach target,$(SDCCTARGETS) $(SCREENS),$(BUILD)/propfont-sdcc-$(target).lib $(foreach tables,2 0,$(BUILD)/propfont-sdcc-$(target)-$(tables)k.lib))
+SDCCLIBS = $(foreach target,$(SDCCTARGETS),$(BUILD)/propfont-sdcc-$(target).lib $(foreach tables,2 0,$(BUILD)/propfont-sdcc-$(target)-$(tables)k.lib)) $(BUILD)/propfont-sdcc-msx-all.lib
 COCO    = $(BUILD)/coco
 # The name that cmoc -l looks for
 COCOLIB = $(BUILD)/libpropfont-coco.a
 COCOSMALL = $(BUILD)/libpropfont-coco-0k.a
-# The CoCo 3's modes with 80 and 160 bytes a line, for programs that define PF_COCO3 as that
-COCO3LIBS = $(foreach bytes,80 160,$(BUILD)/libpropfont-coco3-$(bytes).a $(BUILD)/libpropfont-coco3-$(bytes)-0k.a)
+# With the CoCo 3's modes too
+COCOALL = $(BUILD)/libpropfont-coco-all.a
 CCORE   = src/cmoc
 # The assembler for the MADS version, if it is not on PATH: make madsdemo MADS=path/to/mads
 MADS    = mads
@@ -43,21 +43,41 @@ DEFOOGI = defoogi
 endif
 
 ifdef TARGET
-ANYTARGET = $(TARGETS) atari-color $(ZTARGETS) $(SCREENS) $(SDCCTARGETS:%=sdcc-%) $(SCREENS:%=sdcc-%) coco
+ANYTARGET = $(TARGETS) atari-all $(ZTARGETS) msx-all $(SDCCTARGETS:%=sdcc-%) sdcc-msx-all coco coco-all
 ifeq ($(filter $(TARGET),$(ANYTARGET)),)
 $(error TARGET must be one of: $(ANYTARGET))
 endif
-all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(BUILD)/propfont-$(TARGET).lib)
+# With MODES="8 15", say, a library for only those graphics modes, by the numbers that
+# pf_set_graphics takes, and with TABLES=2 or 0 with fewer shift tables: build/propfont-atari-8-15.lib
+ifdef MODES
+MACHINE = $(TARGET:sdcc-%=%)
+MODES_atari = 6 7 8 14 15
+MODES_msx   = 2 4 5 6 7 8
+MODES_coco  = 0 1 2 3 4
+ifneq ($(filter-out $(MODES_$(MACHINE)),$(MODES)),)
+$(error MODES can be: $(if $(MODES_$(MACHINE)),$(MODES_$(MACHINE)),only for TARGET=atari, msx, sdcc-msx or coco))
+endif
+empty =
+CUSTOM = $(MACHINE)-$(subst $(empty) ,-,$(strip $(MODES)))$(if $(TABLES),-$(TABLES)k)
+# What defines each, where some are drawn alike
+FLAG_atari = PF_GR$(if $(filter 7 15,$(1)),15,8)
+FLAG_msx   = PF_SCREEN$(if $(filter 2 4,$(1)),2,$(1))
+FLAG_coco  = $(if $(filter 0,$(1)),PF_PMODE4,PF_HSCREEN$(1))
+CUSTOMFLAGS = $(sort $(foreach mode,$(MODES),$(call FLAG_$(MACHINE),$(mode)))) $(TABLES:%=PF_TABLES=%)
+all: $(BUILD)/$(if $(filter coco,$(TARGET)),libpropfont-$(CUSTOM).a,propfont-$(filter sdcc,$(subst -, ,$(TARGET)))$(if $(filter sdcc-%,$(TARGET)),-)$(CUSTOM).lib)
 else
-all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(BUILD)/color.xex $(A2LIB) $(C64LIB) $(SMALL) $(COLORLIBS)
+all: $(if $(filter coco,$(TARGET)),$(COCOLIB),$(if $(filter coco-all,$(TARGET)),$(COCOALL),$(BUILD)/propfont-$(TARGET).lib))
+endif
+else
+all: $(LIB) $(BUILD)/demo.xex $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex $(BUILD)/color.xex $(A2LIB) $(C64LIB) $(SMALL) $(ALLLIB)
 ifneq ($(shell command -v z88dk-z80asm),)
-all: $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL)
+all: $(ZTARGETS:%=$(BUILD)/propfont-%.lib) $(MSXALL) $(ZSMALL)
 ifneq ($(shell command -v sdasz80),)
 all: $(SDCCLIBS)
 endif
 endif
 ifneq ($(shell command -v lwasm),)
-all: $(COCOLIB) $(COCOSMALL) $(COCO3LIBS)
+all: $(COCOLIB) $(COCOSMALL) $(COCOALL)
 endif
 ifneq ($(shell command -v "$(MADS)"),)
 all: madsdemo
@@ -78,8 +98,7 @@ $(BUILD)/propfont-$(2).lib: $(patsubst %.s,$(BUILD)/$(2)/%.o,$(notdir $(wildcard
 endef
 $(foreach target,$(TARGETS),$(eval $(call library,$(target),$(target))))
 $(foreach target,atari c64,$(foreach tables,2 0,$(eval $(call library,$(target),$(target)-$(tables)k,-D PF_TABLES=$(tables)))))
-$(eval $(call library,atari,atari-color,-D PF_COLOR))
-$(foreach tables,2 0,$(eval $(call library,atari,atari-color-$(tables)k,-D PF_COLOR -D PF_TABLES=$(tables))))
+$(eval $(call library,atari,atari-all,-D PF_ALL))
 
 # The z88dk ones, with the names that zcc defines for the targets
 MACHINE_msx = __MSX__
@@ -87,17 +106,27 @@ MACHINE_zx  = __SPECTRUM__
 MACHINE_adam = __ADAM__
 ZSOURCES = $(wildcard $(ZCORE)/p*.asm)
 ZINCLUDES = $(wildcard $(ZCORE)/*.inc src/msx/*.inc)
-# $(call zlibrary,target,name,options)
+# $(call zlibrary,target,name,options,more sources)
 define zlibrary
-$(BUILD)/propfont-$(2).lib: $(ZSOURCES) $(ZINCLUDES) src/$(1)/screen.inc
+$(BUILD)/propfont-$(2).lib: $(ZSOURCES) $(4) $(ZINCLUDES) src/$(1)/screen.inc
 	@mkdir -p $(BUILD)/$(2)
-	z88dk-z80asm -x=$$@ -O=$(BUILD)/$(2) -D$(MACHINE_$(1)) $(3) -I$(ZCORE) $(ZSOURCES)
+	z88dk-z80asm -x=$$@ -O=$(BUILD)/$(2) -D$(MACHINE_$(1)) $(3) -I$(ZCORE) $(ZSOURCES) $(4)
 endef
 $(foreach target,$(ZTARGETS),$(eval $(call zlibrary,$(target),$(target))))
 $(foreach target,$(ZTARGETS),$(foreach tables,2 0,$(eval $(call zlibrary,$(target),$(target)-$(tables)k,-DPF_TABLES=$(tables)))))
 
-$(foreach n,5 6 7 8,$(eval $(call zlibrary,msx,msx-screen$(n),-DPF_SCREEN$(n))))
-$(foreach n,5 6 7 8,$(foreach tables,2 0,$(eval $(call zlibrary,msx,msx-screen$(n)-$(tables)k,-DPF_SCREEN$(n) -DPF_TABLES=$(tables)))))
+$(eval $(call zlibrary,msx,msx-all,-DPF_ALL,$(wildcard src/msx/pf_screen*.asm)))
+
+ifdef MODES
+ifeq ($(MACHINE),atari)
+$(eval $(call library,atari,$(CUSTOM),$(CUSTOMFLAGS:%=-D %)))
+endif
+ifeq ($(MACHINE),msx)
+$(eval $(call zlibrary,msx,$(CUSTOM),$(CUSTOMFLAGS:%=-D%),$(patsubst PF_SCREEN%,src/msx/pf_screen%.asm,$(filter PF_SCREEN%,$(CUSTOMFLAGS)))))
+$(BUILD)/propfont-sdcc-$(CUSTOM).lib: $(BUILD)/propfont-$(CUSTOM).lib tools/sdcclib.py
+	python3 tools/sdcclib.py $< $@ $(BUILD)/sdcc-$(CUSTOM)
+endif
+endif
 
 # The same code for SDCC
 $(SDCCLIBS): $(BUILD)/propfont-sdcc-%.lib: $(BUILD)/propfont-%.lib tools/sdcclib.py
@@ -108,7 +137,7 @@ COCOOBJECTS = propfont.o propfont_c.o pf_style.o pf_style_c.o \
   pf_box.o pf_box_c.o pf_box_styled.o pf_box_styled_c.o
 # $(call cocolibrary,directory,library,options)
 define cocolibrary
-$(1)/%.o: $(CCORE)/%.asm $(CCORE)/propfont.inc $(CCORE)/pf_style.inc $(CCORE)/pf_wrap.inc
+$(1)/%.o: $(CCORE)/%.asm $(wildcard $(CCORE)/*.inc)
 	@mkdir -p $(1)
 	$(DEFOOGI) lwasm --format=obj --pragma=forwardrefmax $(3) -I$(CCORE) -o $$@ $$<
 $(2): $(addprefix $(1)/,$(COCOOBJECTS))
@@ -117,8 +146,11 @@ $(2): $(addprefix $(1)/,$(COCOOBJECTS))
 endef
 $(eval $(call cocolibrary,$(COCO),$(COCOLIB)))
 $(eval $(call cocolibrary,$(BUILD)/coco-0k,$(COCOSMALL),-DPF_TABLES=0))
-$(foreach bytes,80 160,$(eval $(call cocolibrary,$(BUILD)/coco3-$(bytes),$(BUILD)/libpropfont-coco3-$(bytes).a,-DPF_COCO3=$(bytes))))
-$(foreach bytes,80 160,$(eval $(call cocolibrary,$(BUILD)/coco3-$(bytes)-0k,$(BUILD)/libpropfont-coco3-$(bytes)-0k.a,-DPF_COCO3=$(bytes) -DPF_TABLES=0)))
+$(eval $(call cocolibrary,$(BUILD)/coco-all,$(COCOALL),-DPF_ALL))
+
+ifeq ($(MACHINE),coco)
+$(eval $(call cocolibrary,$(BUILD)/$(CUSTOM),$(BUILD)/libpropfont-$(CUSTOM).a,$(CUSTOMFLAGS:%=-D%)))
+endif
 
 $(BUILD)/demo.xex: demos/atari/demo.s demos/atari/demo.cfg $(LIB)
 	ca65 -t atari -I $(CORE) -o $(BUILD)/demo.o demos/atari/demo.s
@@ -131,13 +163,13 @@ $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex: $(BU
 
 # Text in color, in GRAPHICS 15
 colordemo: $(BUILD)/color.xex
-$(BUILD)/color.xex: demos/atari/color.c $(CORE)/propfont.h $(CORE)/pf_style.h $(CORE)/pf_wrap.h $(COLORLIB) \
+$(BUILD)/color.xex: demos/atari/color.c $(CORE)/propfont.h $(CORE)/pf_style.h $(CORE)/pf_wrap.h $(ALLLIB) \
   fonts/x11/Helvetica-Bold-12.pf fonts/x11/Helvetica-8.pf
 	@mkdir -p $(BUILD)/color
 	printf '.export _title, _body\n.rodata\n_title: .incbin "Helvetica-Bold-12.pf"\n_body: .incbin "Helvetica-8.pf"\n' \
 	  > $(BUILD)/color/fonts.s
-	cl65 -t atari -O -D PF_COLOR -I $(CORE) --bin-include-dir fonts/x11 --obj-path $(BUILD)/color \
-	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ demos/atari/color.c $(BUILD)/color/fonts.s $(COLORLIB)
+	cl65 -t atari -O -I $(CORE) --bin-include-dir fonts/x11 --obj-path $(BUILD)/color \
+	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ demos/atari/color.c $(BUILD)/color/fonts.s $(ALLLIB)
 
 # The MADS demos, build/mads/hello.xex and wrap.xex
 madsdemo: $(BUILD)/mads/hello.xex $(BUILD)/mads/wrap.xex
@@ -284,16 +316,24 @@ cocodemo: $(COCOLIB)
 	  demos/coco/demo.c demos/coco/demo_font.asm -L$(BUILD) -lpropfont-coco
 
 # The CoCo 3 demo, 640x192 with 2 colors: make coco3demo FONT=file.pf (8-12 rows, ASCII)
-coco3demo: $(BUILD)/libpropfont-coco3-80.a
+coco3demo: $(COCOALL)
 	@test -f "$(FONT)" || { echo "usage: make coco3demo FONT=file.pf"; exit 1; }
 	@mkdir -p $(BUILD)/coco3demo
 	python3 tools/pfcol.py "$(FONT)" $(BUILD)/coco3demo/font.pfc
 	$(DEFOOGI) cmoc -I$(CCORE) --intdir=$(BUILD)/coco3demo -o $(BUILD)/fontdemo-coco3.bin \
-	  demos/coco/demo3.c demos/coco/demo3_font.asm -L$(BUILD) -lpropfont-coco3-80
+	  demos/coco/demo3.c demos/coco/demo3_font.asm -L$(BUILD) -lpropfont-coco-all
+
+# And in 320x192 with 16 colors
+color3demo: $(COCOALL)
+	@mkdir -p $(BUILD)/color3
+	python3 tools/pfcol.py fonts/x11/Helvetica-Bold-12.pf $(BUILD)/color3/title.pfc
+	python3 tools/pfcol.py fonts/x11/Helvetica-8.pf $(BUILD)/color3/body.pfc
+	$(DEFOOGI) cmoc -I$(CCORE) --intdir=$(BUILD)/color3 -o $(BUILD)/color3.bin \
+	  demos/coco/color3.c demos/coco/color3_font.asm -L$(BUILD) -lpropfont-coco-all
 
 # What a release has: for each machine a zip of its libraries, with all choices of shift tables,
 # and their headers. This needs every compiler but MADS.
-DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(COLORLIBS) $(patsubst %,$(BUILD)/propfont-%.lib,$(ZTARGETS) $(SCREENS)) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL) $(COCO3LIBS)
+DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(ALLLIB) $(ZTARGETS:%=$(BUILD)/propfont-%.lib) $(MSXALL) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL) $(COCOALL)
 DISTHEADERS = propfont pf_style pf_wrap
 # $(call pack,name,files) makes build/dist/propfont-name-version.zip
 define pack
@@ -308,7 +348,7 @@ dist: version $(DISTLIBS)
 	$(foreach t,atari apple2 c64,$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(wildcard src/$(t)/*.cfg) $(foreach h,$(DISTHEADERS),$(CORE)/$(h).h $(CORE)/$(h).inc)))
 	$(foreach t,$(ZTARGETS),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(foreach h,$(DISTHEADERS),$(ZCORE)/$(h).h $(ZCORE)/$(h).inc)))
 	$(foreach t,$(SDCCTARGETS:%=sdcc-%),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(DISTHEADERS:%=$(ZCORE)/%.h)))
-	$(call pack,coco,$(COCOLIB) $(COCOSMALL) $(COCO3LIBS) $(foreach h,$(DISTHEADERS),$(CCORE)/$(h).h $(CCORE)/$(h).inc))
+	$(call pack,coco,$(COCOLIB) $(COCOSMALL) $(COCOALL) $(foreach h,$(DISTHEADERS),$(CCORE)/$(h).h $(CCORE)/$(h).inc))
 	$(call pack,mads,$(wildcard src/mads/*.asm))
 
 # The version is in each header, as they are copied on their own. This checks that they agree.
@@ -326,8 +366,8 @@ test:
 test-tables:
 	python3 tests/run.py --tables=2
 	python3 tests/run.py --tables=0
-	python3 tests/run_color.py --tables=2
-	python3 tests/run_color.py --tables=0
+	python3 tests/run_modes.py --tables=2
+	python3 tests/run_modes.py --tables=0
 	python3 tests/run_c64.py --tables=2
 	python3 tests/run_c64.py --tables=0
 	python3 tests/run_zx.py --tables=2
@@ -335,7 +375,7 @@ test-tables:
 
 test-mads:
 	MADS="$(MADS)" python3 tests/run.py --mads
-	MADS="$(MADS)" python3 tests/run_color.py --mads
+	MADS="$(MADS)" python3 tests/run_modes.py --mads
 	MADS="$(MADS)" python3 tests/run_wrap.py --mads
 
 test-apple2:
@@ -360,9 +400,9 @@ test-msx2:
 test-sdcc:
 	python3 tests/run_sdcc.py
 
-# The Atari's GRAPHICS 15 and 7
-test-color:
-	python3 tests/run_color.py
+# The Atari's other graphics modes
+test-modes:
+	python3 tests/run_modes.py
 
 test-wrap:
 	python3 tests/run_wrap.py
@@ -381,5 +421,5 @@ test-coco3:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all version dist test-tables test-coco-tables madsdemo colordemo test-color fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo coco3demo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
+.PHONY: all version dist test-tables test-coco-tables madsdemo colordemo test-modes fontdemo sizesdemo intldemo stylesdemo msxdemo msxintldemo sdccdemo zxdemo adamdemo apple2demo c64demo cocodemo coco3demo color3demo test test-mads test-apple2 test-c64 test-msx test-adam test-zx test-sdcc test-msx2 \
         test-wrap test-coco test-coco3 clean

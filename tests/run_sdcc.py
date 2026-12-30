@@ -2,8 +2,8 @@
 """Test the libraries that tools/sdcclib.py converts for SDCC, built from src/z88dk here:
 that linked with sdldz80 they are byte for byte what z88dk-z80asm makes of the sources; and
 that through the C API, called by sdcc_driver.c, they draw, wrap and make fonts as the models
-say, on the Spectrum in z88dk-ticks and on the MSX in openMSX. The SCREEN 5, 6, 7 and 8
-libraries of the MSX2 draw text and boxes there too, in all colors and pages.
+say, on the Spectrum in z88dk-ticks and on the MSX in openMSX. The MSX library with all screens
+draws run_msx2.py's batches there, and boxes in SCREEN 5, 6, 7 and 8.
 Usage: run_sdcc.py [--tables=K] [seed]   (--tables: PF_TABLES, 4, 2 or 0)"""
 import glob
 import os
@@ -26,16 +26,20 @@ sys.argv[:] = ARGV
 
 OUT = os.path.join(run.out, 'sdcc')
 SOURCES = sorted(glob.glob(ROOT + '/src/z88dk/p*.asm'))
-TARGETS = dict(msx=['__MSX__'], zx=['__SPECTRUM__'],
-               **{f'screen{n}': ['__MSX__', f'PF_SCREEN{n}'] for n in msx2.SCREENS})
+TARGETS = dict(msx=['__MSX__'], zx=['__SPECTRUM__'], msxall=['__MSX__', 'PF_ALL'])
 ORG, CASES, RAM = 0x5B00, 0xA800, 0x8000            # the program in z88dk-ticks
 ROM, MSX_CASES, MSX_RAM, MSX_STACK = 0x4000, 0x6000, 0xC000, 0xF380
-BITMAP_RAM = 0x8000             # the MSX2's screens need up to 2K more work RAM
+# The library with all screens: more RAM, and openMSX puts cases.bin in it, at msx2.BASE, as
+# the code takes more of the cartridge
+ALL_RAM = 0x8000
 RAM_AREAS = '_INITIALIZED', '_DATA', '_BSEG', '_BSS', '_HEAP'
 PLAIN_BATCHES, STYLED_BATCHES, MSX_PLAIN, MSX_STYLED = 6, 4, 4, 2
 WRAP_BATCHES, BOX_BATCHES = 3, 2
-# run_msx2's batches: all pages, two that change pages, one that starts in pf_init's colors
-BITMAP_PLAIN, BITMAP_STYLED, BITMAP_BOXES = (1, 8, 10, 12, 14, 15), (0, 3, 4, 6, 7), 3
+# run_msx2's batches: of SCREEN 5 to 8 all pages, two that change pages, ones that start in the
+# default colors; plain and styled ones
+BATCHES_ALL = {2: ((0, 1, 2), (0, 1)), 4: ((0,), ()), 'switch': ((0, 1, 2, 3), (0, 1)),
+               **{n: ((1, 8, 10, 12, 14, 15), (0, 3, 4, 6, 7)) for n in msx2.SCREENS}}
+BITMAP_BOXES = 3
 BOXES, BOX_SIZE, NEWLINE = 20, 128, 10      # pf_draw_box's lines have up to 127 characters
 run_msx.BIOS_END = ROM          # count the driver's own VRAM accesses too
 
@@ -52,6 +56,11 @@ def defines(target):
     return ['-D' + name for name in TARGETS[target]]
 
 
+def sources(target):
+    return SOURCES + (sorted(glob.glob(ROOT + '/src/msx/pf_screen*.asm'))
+                      if target == 'msxall' else [])
+
+
 def library(target):
     """The z88dk library as the Makefile makes it, converted; return the new one's path"""
     work = os.path.join(OUT, target)
@@ -60,7 +69,7 @@ def library(target):
         if os.path.exists(f'{work}/{old}'):
             os.remove(f'{work}/{old}')
     command('z88dk-z80asm', f'-x={work}/z88dk.lib', f'-O={work}/objects', *defines(target),
-            '-DPF_TABLES=' + run.TABLES, f'-I{ROOT}/src/z88dk', *SOURCES, cwd=work)
+            '-DPF_TABLES=' + run.TABLES, f'-I{ROOT}/src/z88dk', *sources(target), cwd=work)
     command(sys.executable, ROOT + '/tools/sdcclib.py', work + '/z88dk.lib',
             work + '/propfont.lib', work + '/converted', cwd=work)
     return work + '/propfont.lib'
@@ -100,9 +109,9 @@ def identical(target, lib):
     os.makedirs(work, exist_ok=True)
     base = 0x8123
     command('z88dk-z80asm', '-b', f'-r=0x{base:04X}', *defines(target),
-            '-DPF_TABLES=' + run.TABLES, f'-I{ROOT}/src/z88dk', '-O.', '-o=app.bin', *SOURCES,
-            cwd=work)
-    stems = [os.path.splitext(os.path.basename(source))[0] for source in SOURCES]
+            '-DPF_TABLES=' + run.TABLES, f'-I{ROOT}/src/z88dk', '-O.', '-o=app.bin',
+            *sources(target), cwd=work)
+    stems = [os.path.splitext(os.path.basename(source))[0] for source in sources(target)]
     members = subprocess.run(['sdar', 't', lib], capture_output=True, text=True,
                              check=True).stdout.split()
     if sorted(members) != sorted(stem + '.rel' for stem in stems):
@@ -137,18 +146,20 @@ def identical(target, lib):
     return not problems
 
 
-def program(target, mode, lib):
+def program(target, mode, lib, screen=0):
     """Compile and link sdcc_driver.c; return the program and the addresses of its symbols.
-    It starts at ORG, for z88dk-ticks, unless mode is MSX or the target is an MSX2 screen: then
-    it is a cartridge's."""
-    cartridge = mode == 'MSX' or target.startswith('screen')
-    work = os.path.join(OUT, target, mode.lower())
+    It starts at ORG, for z88dk-ticks, unless mode is MSX or the target is msxall: then it is
+    a cartridge's. screen is where msxall's BOX draws."""
+    every = target == 'msxall'
+    cartridge = mode == 'MSX' or every
+    work = os.path.join(OUT, target, mode.lower() + str(screen or ''))
     os.makedirs(work, exist_ok=True)
-    cases = MSX_CASES if cartridge else CASES
+    cases = msx2.BASE if every else MSX_CASES if cartridge else CASES
     command('sdasz80', '-plosgff', '-o', 'crt0.rel', HERE + '/sdcc_crt0.s', cwd=work)
     command('sdcc', '-mz80', *defines(target), f'-D{mode}', f'-DCASES=0x{cases:04X}',
-            f'-I{ROOT}/src/z88dk', '-c', HERE + '/sdcc_driver.c', '-o', 'driver.rel', cwd=work)
-    msx_ram = BITMAP_RAM if target.startswith('screen') else MSX_RAM
+            f'-DSCREEN={screen}', f'-I{ROOT}/src/z88dk', '-c', HERE + '/sdcc_driver.c', '-o',
+            'driver.rel', cwd=work)
+    msx_ram = ALL_RAM if every else MSX_RAM
     start, ram, stack = (ROM + 16, msx_ram, MSX_STACK) if cartridge else (ORG, RAM, 0xFFF0)
     sdcc = subprocess.run(['sdcc', '-mz80', '--print-search-dirs'], capture_output=True,
                           text=True, check=True).stdout
@@ -156,6 +167,8 @@ def program(target, mode, lib):
     image, symbols, areas = link(work, dict(_CODE=start, _INITIALIZED=ram, __stack_top=stack),
                                  ['crt0.rel', 'driver.rel', lib, '-k', libraries, '-l', 'z80'])
     limit, top = (MSX_STACK - 0x200, MSX_CASES) if cartridge else (CASES, RAM)
+    if every:
+        limit, top = msx2.BASE, ALL_RAM
     for name in RAM_AREAS:
         at, size = areas.get(name, (0, 0))
         assert not size or ram <= at and at + size <= limit, f'{work}: {name} ends at ${at + size:04X}'
@@ -188,19 +201,27 @@ def cartridge(built, data, name, results='measured', length=2):
     for old in 'vram.bin', 'fast.txt':
         if os.path.exists(f'{work}/{old}'):
             os.remove(f'{work}/{old}')
+    every = name.startswith(('screen', 'switch'))
     header = b'AB' + (ROM + 16).to_bytes(2, 'little') + bytes(12)
-    image = (header + code).ljust(MSX_CASES - ROM, b'\xff') + data
+    image = header + code
+    if not every:
+        image = image.ljust(MSX_CASES - ROM, b'\xff') + data
     assert len(image) <= 0x4000, 'the cartridge is over 16K'
     with open(work + '/test.rom', 'wb') as target:
         target.write(image.ljust(0x4000, b'\xff'))
     labels = {label: symbols['_' + label] for label in ('case_done', 'all_done')}
     labels['measured'] = symbols['_' + results]
-    if not name.startswith('screen'):
+    if not every:
         return run_msx.emulate(work, labels)
+    with open(work + '/cases.bin', 'wb') as target:
+        target.write(data)
     with open(work + '/fill.bin', 'wb') as target:
         target.write(msx2.initial())
-    labels.update(results=labels['measured'], length=length, fill_here=symbols['_fill_here'])
-    with msx2.setup(int(name[6])):
+    in_cartridge = '[pc_in_slot 1]'     # the BIOS has code at the driver's addresses
+    labels.update(results=labels['measured'], length=length, fill_here=symbols['_fill_here'],
+                  loaded=symbols['_loaded'], base=msx2.BASE, vram=msx2.VRAM,
+                  r14='[debug read {VDP regs} 14]', first=in_cartridge, when=in_cartridge)
+    with msx2.setup(None):
         return run_msx.emulate(work, labels)
 
 
@@ -234,7 +255,7 @@ def random_boxes(screen, font, rnd):
         elif index % 5 == 3 and wide == 512:    # the whole width, or across x = 256
             x = rnd.choice([0, rnd.randrange(150, 250)])
             width = 512 - x
-        pair = rnd.randrange(256), rnd.randrange(256) if screen == 8 else 0
+        pair = rnd.randrange(256), rnd.randrange(256)
         cases.append((rnd.randrange(msx2.SCREENS[screen].pages), pair,
                       (mode, x, y, width, height, spacing, style, text)))
     return cases
@@ -264,10 +285,10 @@ def make_boxes(screen, batch):
     data = run_wrap.columns(bytes(run.font_bytes(font)))
     cases = random_boxes(screen, font, rnd)
     records = [bytes([page, *pair]) + run_wrap.box_bytes(box) for page, pair, box in cases]
-    while 3 + len(data) + sum(map(len, records)) > run_msx.MOST:
+    while 3 + len(data) + sum(map(len, records)) > msx2.MOST:
         records.pop()
         cases.pop()
-    return font, run_wrap.binary(records, data, MSX_CASES), cases
+    return font, run_wrap.binary(records, data, msx2.BASE), cases
 
 
 def check_boxes(screen, font, cases, dumps):
@@ -303,12 +324,14 @@ def job(arguments):
     group, batch, built = arguments
     machine, kind = group
     fast, done, lines = 0, True, []
+    every = machine.startswith('screen') or machine == 'switch'
     screen = int(machine[6:]) if machine.startswith('screen') else 0
-    if screen:
+    if every:
         if kind == 'box':
             font, data, cases = make_boxes(screen, batch)
         else:
-            font, _, cases, data = msx2.make_batch(screen, batch, kind == 'styled')
+            drawings = msx2.make_batch(screen or machine, batch, kind == 'styled')
+            font, data, cases = drawings.fonts[0], drawings.data, drawings.cases
     elif kind in ('wrap', 'box'):
         box = kind == 'box'
         font, data, cases = run_wrap.make_batch('zx', batch, run.SEED, box)
@@ -318,12 +341,12 @@ def job(arguments):
         font, _, cases, data = run_msx.make_batch(batch, base, most, kind == 'styled')
     name = f'{machine}-{kind}{batch}'
     try:
-        if screen:
+        if every:
             box = kind == 'box'
             dumps, fast, where, done = cartridge(built, data, name,
                                                  *(('results', 3) if box else ()))
             bad = (check_boxes(screen, font, cases, dumps) if box else
-                   msx2.check(screen, cases, font, dumps, registers=False))
+                   msx2.check(drawings, dumps, registers=False))
         elif kind in ('wrap', 'box'):
             output = ticks(built, run_wrap.binary(records, data, CASES), name)
             bad = (run_wrap.check_boxes if box else run_wrap.check)('zx', font, cases, output)
@@ -382,12 +405,13 @@ def main():
     if emulator:
         msx = program('msx', 'MSX', libraries['msx'])
         groups += [(('msx', 'random'), MSX_PLAIN, msx), (('msx', 'styled'), MSX_STYLED, msx)]
-        for target in (f'screen{n}' for n in msx2.SCREENS):
-            drawing = program(target, 'MSX', libraries[target])
-            groups += [((target, 'random'), BITMAP_PLAIN, drawing),
-                       ((target, 'styled'), BITMAP_STYLED, drawing),
-                       ((target, 'box'), BITMAP_BOXES,
-                        program(target, 'BOX', libraries[target]))]
+        drawing = program('msxall', 'MSX', libraries['msxall'])
+        for screen, (plain, styled) in BATCHES_ALL.items():
+            target = screen if screen == 'switch' else f'screen{screen}'
+            groups += [((target, 'random'), plain, drawing), ((target, 'styled'), styled, drawing)]
+            if screen in msx2.SCREENS:
+                groups.append(((target, 'box'), BITMAP_BOXES,
+                               program('msxall', 'BOX', libraries['msxall'], screen)))
     jobs = [(group, batch, built) for group, batches, built in groups
             for batch in (range(batches) if isinstance(batches, int) else batches)]
     jobs.sort(key=lambda item: item[0][0] == 'zx')          # the slowest first
@@ -400,6 +424,8 @@ def main():
         for result in ours:
             for line in result[5]:
                 print(line)
+        if not ours:
+            continue
         total, wrong, fast = (sum(result[i] for result in ours) for i in (1, 2, 3))
         print(f'{group[0]}: {total - wrong} of {total} {what[group[1]]} match the model')
         if group[0] != 'zx':

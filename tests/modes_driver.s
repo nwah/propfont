@@ -1,25 +1,35 @@
-; As driver.s, for tests/run_color.py: the screen is STRIDE bytes a line and LINES lines, and
-; with PF_COLOR each case can call pf_set_colors. A case is 18 bytes: mode, style, the clip
-; rectangle, font, x, y, text, colors, flags; with BOX, 22: then the box's width, height and
-; spacing, and x, y are its top left.
+; As driver.s, for tests/run_modes.py: the screen is STRIDE bytes a line and LINES lines. Built
+; plain or with PF_ALL, PF_GR15 or PF_GR8. A case is the calls to make before drawing, 20 bytes:
+; mode, style ($80: don't call pf_set_style), the clip rectangle, font, x, y, text, colors,
+; flags, graphics ($FF: don't call pf_set_graphics), stride (0: don't call pf_set_stride);
+; with BOX, 24: then the box's width, height and spacing, and x, y are its top left.
 ;   flags  bits 0-1: call pf_set_colors never (0), first (1), after pf_set_mode (2) or
 ;                    just before drawing (3)
-;          bit 2: don't call pf_set_mode (the mode is the last case's)
-;          bit 3: don't call pf_set_font (the font is the last case's)
+;          bit 2: don't call pf_set_mode
+;          bit 3: don't call pf_set_font
 ;          bits 4-5, with SCREENS: call pf_set_screen never (0) or with screen + offsets
+;          bit 6: don't call pf_set_clip
+;          bit 7: call pf_set_graphics and pf_set_stride after the mode and font, not before
 ; TIMING: only the calls, for sim65 -c. Otherwise after each case it writes the screen with
 ; GUARD bytes on both sides of it, and the text's width, or with BOX where in the text the
 ; rest starts ($FFFF: all was drawn).
-; INITS, SETS: only call pf_init or pf_set_colors that many times.
+; INITS, SETS, SWITCHES: only call pf_init, pf_set_colors or pf_set_graphics (GRAPHICS SWITCH)
+; that many times.
 .include "propfont.inc"
 .ifdef STYLED
 .include "pf_style.inc"
 .endif
 .ifdef BOX
 .include "pf_wrap.inc"
-FIELDS = 20
+FIELDS = 22
 .else
-FIELDS = 16
+FIELDS = 18
+.endif
+.if .defined(PF_ALL) .or .defined(PF_GR15) .or .defined(PF_GR8)
+MODES = 1
+.endif
+.if .defined(PF_ALL) .or .defined(PF_GR15)
+COLOR = 1
 .endif
 .import exit
 .importzp c_sp
@@ -29,7 +39,7 @@ SIZE   = LINES*STRIDE
 REGION = SIZE+2*GUARD
 
 .macro COLORS when
-.ifdef PF_COLOR
+.ifdef COLOR
         lda flags
         and #3
         cmp #when
@@ -47,6 +57,25 @@ REGION = SIZE+2*GUARD
         sta pf_ptr+1
 .endmacro
 
+.macro GRAPHICS_AND_STRIDE late
+.ifdef MODES
+        .local no_graphics, no_stride
+        lda flags
+        and #$80
+        cmp #late
+        bne no_stride
+        lda graphics
+        cmp #$FF
+        beq no_graphics
+        jsr pf_set_graphics
+no_graphics:
+        lda bytes
+        beq no_stride
+        jsr pf_set_stride
+no_stride:
+.endif
+.endmacro
+
 .zeropage
 p:      .res 2
 q:      .res 2
@@ -58,10 +87,6 @@ startup:
         txs
         SCREEN_POINTER
         jsr pf_init
-.ifdef SET_STRIDE
-        lda #STRIDE
-        jsr pf_set_stride
-.endif
 .ifdef INITS
         .repeat INITS
         SCREEN_POINTER
@@ -78,11 +103,19 @@ startup:
         lda #0
         jmp exit
 .endif
+.ifdef SWITCHES
+        .repeat SWITCHES
+        lda #SWITCH
+        jsr pf_set_graphics
+        .endrepeat
+        lda #0
+        jmp exit
+.endif
         lda #<cases
         sta p
         lda #>cases
         sta p+1
-@case:  ldy #0
+nextcase:  ldy #0
         lda (p),y
         cmp #$FF
         bne :+
@@ -137,22 +170,12 @@ startup:
 :
 .endif
         COLORS 1
-        lda clip
-        sta pf_clip_l
-        lda clip+1
-        sta pf_clip_l+1
-        lda clip+2
-        sta pf_clip_r
-        lda clip+3
-        sta pf_clip_r+1
-        lda clip+4
-        sta pf_clip_t
-        lda clip+5
-        sta pf_clip_b
-        jsr pf_set_clip
+        GRAPHICS_AND_STRIDE 0
 .ifdef STYLED
         lda style
+        bmi :+
         jsr pf_set_style
+:
 .endif
         lda flags
         and #4
@@ -169,6 +192,24 @@ startup:
         sta pf_ptr+1
         jsr pf_set_font
 :       COLORS 3
+        GRAPHICS_AND_STRIDE $80
+        lda flags
+        and #$40
+        bne :+
+        lda clip
+        sta pf_clip_l
+        lda clip+1
+        sta pf_clip_l+1
+        lda clip+2
+        sta pf_clip_r
+        lda clip+3
+        sta pf_clip_r+1
+        lda clip+4
+        sta pf_clip_t
+        lda clip+5
+        sta pf_clip_b
+        jsr pf_set_clip
+:
         lda clip+8
         sta pf_x
         lda clip+9
@@ -182,13 +223,13 @@ startup:
         lda clip+13
         sta pf_str+1
 .ifdef BOX
-        lda clip+16
-        sta pf_box_w
-        lda clip+17
-        sta pf_box_w+1
         lda clip+18
-        sta pf_box_h
+        sta pf_box_w
         lda clip+19
+        sta pf_box_w+1
+        lda clip+20
+        sta pf_box_h
+        lda clip+21
         sta pf_box_step
 .ifdef STYLED
         jsr pf_draw_box_styled
@@ -252,7 +293,7 @@ startup:
         sta p
         bcc :+
         inc p+1
-:       jmp @case
+:       jmp nextcase
 
 .bss
 m:      .res 1
@@ -260,7 +301,10 @@ style:  .res 1
 clip:   .res 14
 colors: .res 1                  ; these follow clip
 flags:  .res 1
-        .res FIELDS-16
+graphics:
+        .res 1
+bytes:  .res 1
+        .res FIELDS-18
 args:   .res 4
 region: .res GUARD
 screen: .res SIZE+GUARD+256

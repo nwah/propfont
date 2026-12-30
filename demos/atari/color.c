@@ -1,6 +1,6 @@
-/* Text in color, in GRAPHICS 15: 160x192 in four colors, with ordinary fonts. x and widths
-   count pixels, and pf_set_colors takes the text's color and its background's.
-   make colordemo builds build/color.xex */
+/* Text in color, in GRAPHICS 15: 160x192 in four colors, with ordinary fonts and
+   propfont-atari-all.lib. x and widths count pixels, and pf_set_colors takes the text's color
+   and its background's. make colordemo builds build/color.xex */
 #include <atari.h>
 #include <peekpoke.h>
 #include <string.h>
@@ -9,6 +9,7 @@
 #include "pf_wrap.h"
 
 #define BYTES_PER_LINE 40
+#define WIDTH          160              /* in GRAPHICS 15 */
 
 /* The colors, as palette entries */
 #define BLUE   0
@@ -19,7 +20,7 @@
 extern const unsigned char title[], body[];
 
 static void center(unsigned char y, const char *text) {
-    pf_draw((PF_SCREEN_WIDTH - pf_text_width(text)) / 2, y, text);
+    pf_draw((WIDTH - pf_text_width(text)) / 2, y, text);
 }
 
 /* Fill lines with one color: a byte is 4 pixels of 2 bits each */
@@ -48,6 +49,7 @@ int main(void) {
     POKE(709, 0xCA);                    /* color 2: green */
     POKE(710, 0x0E);                    /* color 3: white */
     pf_init((void *)PEEKW(88));
+    pf_set_graphics(15);
 
     pf_set_font(title);
     pf_set_colors(WHITE, BLUE);

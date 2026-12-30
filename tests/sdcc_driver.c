@@ -1,8 +1,8 @@
 /* Calls the library through its C API, as SDCC compiles it, on the cases at CASES (see
    run_sdcc.py). Without -DWRAP, -DBOX or -DCHARSET it does what zx_driver.asm and
    msx_driver.asm do; with them, what wrap_driver.asm and msx_charset_driver.asm do.
-   With -DPF_SCREEN5 to 8 the drawings are msx2_driver.asm's, and BOX is for those screens too;
-   openMSX fills VRAM at fill_here.
+   With -DPF_ALL, the library with all the MSX's screens, the drawings are msx2_driver.asm's, and
+   BOX draws in SCREEN; openMSX writes CASES at loaded and fills VRAM at fill_here.
    On the Spectrum the results go to port $55; on the MSX openMSX stops at case_done. */
 #include "propfont.h"
 #include "pf_style.h"
@@ -14,7 +14,7 @@
 __sfr __at 0x55 port;
 
 volatile unsigned int measured;
-#ifdef PF_BITMAP
+#ifdef PF_ALL
 volatile unsigned char results[3];      /* of a box: the offset of the rest, the lines */
 #endif
 
@@ -49,48 +49,36 @@ void all_done(void) __naked
 __sfr __at 0x98 vdp_data;
 __sfr __at 0x99 vdp_control;
 
-#ifdef PF_BITMAP
-#if defined(PF_SCREEN5)
-#define SCREEN_MODE "#5"
-#elif defined(PF_SCREEN6)
-#define SCREEN_MODE "#6"
-#elif defined(PF_SCREEN7)
-#define SCREEN_MODE "#7"
-#else
-#define SCREEN_MODE "#8"
-#endif
+#ifdef PF_ALL
+static unsigned char chgmod_to;
 
-static void screen_mode(void) __naked
+static void chgmod(void) __naked
 {
     __asm__("push ix");
     __asm__("push iy");
-    __asm__("ld a, " SCREEN_MODE);
+    __asm__("ld a, (_chgmod_to)");
     __asm__("call 0x005F");     /* CHGMOD */
     __asm__("pop iy");
     __asm__("pop ix");
     __asm__("ret");
 }
 
-/* openMSX writes the pattern to all 128K of VRAM here */
+/* openMSX writes CASES here, and the pattern to all of VRAM at fill_here */
+void loaded(void) __naked
+{
+    __asm__("ret");
+}
+
 void fill_here(void) __naked
 {
     __asm__("ret");
 }
 
-static void fill(void)
+static void fill(unsigned char screen)
 {
-    screen_mode();
+    chgmod_to = screen;
+    chgmod();
     fill_here();
-}
-
-/* A case's two colour bytes: see run_msx2.colors() */
-static void set_colors(const char *pair)
-{
-#ifdef PF_SCREEN8
-    pf_set_colors((unsigned char)pair[1], (unsigned char)pair[0]);
-#else
-    pf_set_colors((unsigned char)pair[0] >> 4, pair[0] & 15);
-#endif
 }
 #else
 static void screen_mode(void) __naked
@@ -179,14 +167,21 @@ void main(void)
 #endif
     unsigned int width;
 
+#ifdef PF_ALL
+    loaded();
+    fill(SCREEN);
+    pf_init((void *)0);
+    pf_set_graphics(SCREEN);
+#else
     fill();
     pf_init(PF_SCREEN);
+#endif
     pf_set_font((const void *)WORD(CASES));
     for (count = BYTE(CASES + 2); count; count--) {
 #ifdef BOX
-#ifdef PF_BITMAP
+#ifdef PF_ALL
         pf_set_screen((void *)(unsigned int)(unsigned char)*p++);
-        set_colors(p);
+        pf_set_colors((unsigned char)p[0], (unsigned char)p[1]);
         p += 2;
 #endif
         mode = *p++;
@@ -218,7 +213,7 @@ void main(void)
             else
                 text = pf_wrap_styled(line, size, text, width);
 #endif
-#ifdef PF_BITMAP
+#ifdef PF_ALL
             width = text ? (unsigned int)(text - from) : 0xFFFF;
             results[0] = width;
             results[1] = width >> 8;
@@ -249,37 +244,58 @@ void main(void)
     all_done();
 }
 
-#elif defined(PF_BITMAP)
+#elif defined(PF_ALL)
 
-/* A case: flags (1: pf_set_screen, 2: keep the settings, 4: keep pf_init's colors), page,
-   mode, style, two colour bytes, the clip rectangle's left, right, top, bottom, then x, y and
-   the text */
+/* A case's flags, see run_msx2.py */
+#define SET_SCREEN 1
+#define COLORS     2
+#define MODE       4
+#define STYLE      8
+#define CLIP      16
+#define FONT      32
+#define SWITCH    64
+#define BOGUS    128
+
+/* A case: flags, the screen (bit 7: pf_set_screen before the switch), pf_set_screen's value,
+   an unknown screen, mode, style, background, text color, the clip rectangle's left, right,
+   top, bottom, then x, y, the font and the text */
 void main(void)
 {
     const char *p = (const char *)(CASES + 4), *text;
-    unsigned char count, flags, style = 0;
+    unsigned char count, flags, screen, style = 0;
 
-    fill();
-    pf_init((void *)(unsigned int)BYTE(CASES + 3));
-    pf_set_font((const void *)WORD(CASES));
-    for (count = BYTE(CASES + 2); count; count--) {
+    loaded();
+    fill(BYTE(CASES + 1));
+    pf_init((void *)WORD(CASES + 2));
+    for (count = BYTE(CASES); count; count--) {
         flags = p[0];
-        if (!(flags & 2)) {
-            style = p[3];
-            if (!(flags & 4))
-                set_colors(p + 4);
-            pf_set_style(style);
-            pf_set_mode(p[2]);
-            pf_set_clip(WORD(p + 6), BYTE(p + 10), WORD(p + 8), BYTE(p + 11));
+        screen = p[1] & 0x7F;
+        if (flags & SWITCH) {
+            fill(screen);
+            if (p[1] & 0x80)
+                pf_set_screen((void *)WORD(p + 2));
+            pf_set_graphics(screen);
         }
-        if (flags & 1)
-            pf_set_screen((void *)(unsigned int)(unsigned char)p[1]);
-        text = p + 16;
+        if (flags & FONT)
+            pf_set_font((const void *)WORD(p + 19));
+        if (flags & MODE)
+            pf_set_mode(p[5]);
+        if (flags & STYLE)
+            pf_set_style(style = p[6]);
+        if (flags & COLORS)
+            pf_set_colors((unsigned char)p[8], (unsigned char)p[7]);
+        if (flags & CLIP)
+            pf_set_clip(WORD(p + 9), BYTE(p + 13), WORD(p + 11), BYTE(p + 14));
+        if (flags & SET_SCREEN && !(p[1] & 0x80))
+            pf_set_screen((void *)WORD(p + 2));
+        if (flags & BOGUS)
+            pf_set_graphics(p[4]);
+        text = p + 21;
         if (style) {
-            pf_draw_styled(WORD(p + 12), WORD(p + 14), text);
+            pf_draw_styled(WORD(p + 15), WORD(p + 17), text);
             measured = pf_styled_width(text);
         } else {
-            pf_draw(WORD(p + 12), WORD(p + 14), text);
+            pf_draw(WORD(p + 15), WORD(p + 17), text);
             measured = pf_text_width(text);
         }
         case_done();

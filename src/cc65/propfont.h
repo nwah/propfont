@@ -1,5 +1,5 @@
 /* propfont: fast proportional text for 1-bit-per-pixel screens (cc65)
-   For the Atari's GRAPHICS 8 (and 15 and 7, with PF_COLOR defined), the Apple II's hi-res and the C64's bitmap mode:
+   For the Atari's GRAPHICS 8, the Apple II's hi-res and the C64's bitmap mode:
    cl65 -t says which. */
 #ifndef PROPFONT_H
 #define PROPFONT_H
@@ -9,9 +9,7 @@
 #define PF_VERSION_MINOR  3
 #define PF_VERSION_PATCH  2
 
-#if defined(__ATARI__) && defined(PF_COLOR)  /* GRAPHICS 15 and 7, with propfont-atari-color.lib */
-#define PF_SCREEN_WIDTH   160
-#elif defined(__ATARI__)
+#if defined(__ATARI__)
 #define PF_SCREEN_WIDTH   320
 #elif defined(__APPLE2__)
 #define PF_SCREEN_WIDTH   280
@@ -63,10 +61,13 @@ void __fastcall__ pf_from_charset(void *font, const void *charset);
 #ifdef __ATARI__
 /* Bytes per line, at most 48. pf_init sets 40: call this after it. */
 void __fastcall__ pf_set_stride(unsigned char bytes_per_line);
-#ifdef PF_COLOR
-/* Colors for the text and its background, 0-3. pf_init sets 1 and 0. */
+
+/* Only with propfont-atari-all.lib: draw in GRAPHICS 6, 7, 8, 14 or 15. pf_init sets 8, so call
+   this after it. It clips to that mode's whole screen. */
+void __fastcall__ pf_set_graphics(unsigned char mode);
+/* The colors in GRAPHICS 7 and 15, 0-3. pf_init sets 1 on 0. */
 void __fastcall__ pf_set_colors(unsigned char text, unsigned char background);
-#endif
+
 #define PF_INTL_CHARSET_SIZE (4 + 128 + 128 * 8)
 /* The same from an international character set (XL/XE ROM: 0xCC00): characters 1-128.
    Its a acute is code 0, which ends a string: write it as 128 ("\x80"). */

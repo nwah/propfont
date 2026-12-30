@@ -8,12 +8,12 @@ PF_VERSION_MINOR = 3
 PF_VERSION_PATCH = 2
 
 .if .defined(__ATARI__)
-.ifdef PF_COLOR          ; GRAPHICS 15 and 7, in any two of the 4 colors
-PF_SCREEN_WIDTH  = 160
-.global   pf_set_colors    ; A = the text's color * 16 + the background's. pf_init sets $10
-.else
 PF_SCREEN_WIDTH  = 320
-.endif
+; Only with propfont-atari-all.lib:
+.global   pf_set_graphics  ; A = 6, 7, 8, 14 or 15, the mode's GRAPHICS number: call it after
+                           ; pf_init, which sets 8. Clips to its whole screen
+.global   pf_set_colors    ; in 7 and 15, A = the text's color * 16 + the background's. pf_init
+                           ; sets $10
 PF_SCREEN_HEIGHT = 192
 .global   pf_set_stride    ; A = bytes per line (max 48); pf_init sets 40
 .global   pf_from_charset  ; pf_ptr = 868-byte buffer, pf_str = 1K Atari character set

@@ -1,4 +1,4 @@
-; The Atari's GRAPHICS 15 and 7, for ../cc65/propfont.s with -D PF_COLOR: 2 bits a pixel, so
+; The Atari's GRAPHICS 15 and 7, for ../cc65/propfont.s: 2 bits a pixel, so
 ; the 8 pixels of a column are 2 bytes. Tables turn them into two colors as they are drawn:
 ;   ink0, ink1    the left and right byte in the text's and the background's color
 ;   keep0, keep1  the bits that stay when only the text's pixels are drawn
@@ -104,7 +104,7 @@ sixteen:
 fourfold:
         .byte $00, $55, $AA, $FF
 
-.macro ROW_SAVE i
+.macro ROW2_SAVE i
         lda (dst+2*(i)),y
         sta saved+(i)
         iny
@@ -119,13 +119,13 @@ fourfold:
         eor was
         sta (dst+2*(i)),y
 .endmacro
-.macro ROW_RESTORE i
+.macro ROW2_RESTORE i
         PUT_BACK i, saved+(i), edge0
         iny
         PUT_BACK i, saved+ROWS+(i), edge1
         dey
 .endmacro
-.macro ROW_COPY i
+.macro ROW2_COPY i
         ldx out+(i)
         lda ink0,x
         sta (dst+2*(i)),y
@@ -134,7 +134,7 @@ fourfold:
         sta (dst+2*(i)),y
         dey
 .endmacro
-.macro ROW_INVERT i
+.macro ROW2_INVERT i
         lda out+(i)
         eor #$FF
         tax
@@ -145,7 +145,7 @@ fourfold:
         sta (dst+2*(i)),y
         dey
 .endmacro
-.macro ROW_OR i                 ; PF_ERASE too, in the other color
+.macro ROW2_OR i                 ; PF_ERASE too, in the other color
         .local none
         ldx out+(i)
         beq none
@@ -163,7 +163,7 @@ fourfold:
         dey
 none:
 .endmacro
-.macro ROW_XOR i
+.macro ROW2_XOR i
         .local none
         ldx out+(i)
         beq none
@@ -182,9 +182,9 @@ none:
 none:
 .endmacro
 
-S_SAVE    = 12
-S_RESTORE = 26
-S_OR      = 28
-S_COPY    = 14
-S_INVERT  = 17
-S_XOR     = 28
+S2_SAVE    = 12
+S2_RESTORE = 26
+S2_OR      = 28
+S2_COPY    = 14
+S2_INVERT  = 17
+S2_XOR     = 28

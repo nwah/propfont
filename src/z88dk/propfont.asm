@@ -9,7 +9,8 @@
 ; fewer tables, or none: see pf_tables.inc. Then a byte is rotated, and IXH and IXL are the
 ; masks of its parts for this strip and the next.
 ;
-; What depends on the machine's screen is in its screen.inc:
+; What depends on the machine's screen is in its screen.inc, or for the MSX2's in ../msx/pf_screen*.asm,
+; which ../msx/screens.inc switches between:
 ;   DIRECT_FROM, DIRECT_MODES   the modes that can be drawn directly
 ;   strips          for each mode, the size of a row's code and 8 rows of it
 ;   pf_set_screen   HL = screen
@@ -56,64 +57,13 @@ ELSE
     defc AFTER = next
 ENDIF
 
-; One row of a strip: ROW_BEGIN completes the byte in A, ROW_END starts the next.
-; H = table page, DE = glyph, BC = cur[]. With fewer tables, B = table page, HL = cur[], and
-; ROW_BEGIN leaves the rotated byte in C.
-IF PF_TABLES == 4
-MACRO ROW_BEGIN
-    ld a,(de)
-    inc de
-    ld l,a
-    ld a,(bc)
-    or (hl)
-ENDM
-MACRO ROW_END
-    inc h
-    ld a,(hl)
-    ld (bc),a
-    dec h
-    inc c
-ENDM
-ELSE
-IF PF_TABLES == 2
-MACRO TURNED                        ; A = the glyph's row, rotated
-    ld a,(de)
-    inc de
-    ld c,a
-    ld a,(bc)
-ENDM
-ELSE
-MACRO TURNED
-    ld a,(de)
-    inc de
-    or a                            ; many are empty
-    call nz,rotate
-ENDM
-ENDIF
-MACRO ROW_BEGIN
-    TURNED
-    ld c,a
-    and ixh
-    or (hl)
-ENDM
-MACRO ROW_END
-    ld a,c
-    and ixl
-    ld (hl),a
-    inc l
-ENDM
-ENDIF
+    INCLUDE "pf_rows.inc"
 
+IFDEF PF_MULTI
+    INCLUDE "../msx/screens.inc"
+ELSE
 IFDEF __MSX__
-IFDEF PF_SCREEN8
-    INCLUDE "../msx/screen8.inc"
-ELSE
-IFDEF PF_BITMAP
-    INCLUDE "../msx/screen567.inc"
-ELSE
     INCLUDE "../msx/screen.inc"
-ENDIF
-ENDIF
 ELSE
 IFDEF __SPECTRUM__
     INCLUDE "../zx/screen.inc"
@@ -125,13 +75,15 @@ ELSE
 ENDIF
 ENDIF
 ENDIF
+ENDIF
 
 ; ---------------------------------------------------------------- setup
 
 pf_init:
+IFDEF PF_MULTI
+    ld (screen),hl
+ELSE
     call pf_set_screen
-IFDEF PF_BITMAP
-    call set_up
 ENDIF
 IF PF_TABLES == 4
     ld hl,PF_WORK
@@ -173,18 +125,20 @@ in_page:
     inc l
     jr nz,in_byte
 ENDIF
+IFDEF PF_MULTI
+    ld a,FIRST_SCREEN
+    call pf_set_graphics
+ELSE
     ld hl,0
     ld (pf_clip_l),hl
     inc h
-IFDEF PF_512
-    inc h
-ENDIF
     ld (pf_clip_r),hl
     xor a
     ld (pf_clip_t),a
     ld a,PF_SCREEN_HEIGHT
     ld (pf_clip_b),a
     call pf_set_clip
+ENDIF
     ld a,PF_COPY
     ; fall into pf_set_mode
 
@@ -207,7 +161,7 @@ pf_set_clip:
     scf
     sbc hl,de                       ; right - left - 1
     jr c,sc_empty
-IFDEF PF_512
+IFDEF PF_MULTI
     ld de,(pf_clip_r)
     dec de
     ld a,e
@@ -220,7 +174,7 @@ ENDIF
     ld hl,endmask+1
     call index
     ld (rmask),a
-IFDEF PF_512
+IFDEF PF_MULTI
     ld a,d
     rra
     ld a,e
@@ -447,7 +401,7 @@ dr_start:
     ld de,(pf_clip_l)
     add hl,de
     rlca
-IFDEF PF_512
+IFDEF PF_MULTI
     ld b,d                          ; all 9 bits of it, in BC
     ld c,e
     jr c,dr_edge
@@ -488,7 +442,7 @@ ENDIF
     ld hl,startmask
     call index
     ld (lmask),a
-IFDEF PF_512
+IFDEF PF_MULTI
     ld a,b
     rra
     ld a,c
@@ -510,8 +464,15 @@ ENDIF
     inc a
     ld (inner1+1),a
     ld a,(mode)
+IFDEF PF_MULTI
+direct1:
+    sub 0                           ; both set by pf_set_graphics
+direct2:
+    cp 0
+ELSE
     sub DIRECT_FROM
     cp DIRECT_MODES
+ENDIF
     ld a,0
     jr nc,dr_inner
     ld a,(rcol)
@@ -866,7 +827,12 @@ strip:
     ld b,a
     add a,a
     add a,b
+IFDEF PF_MULTI
+to_strips:
+    ld hl,0
+ELSE
     ld hl,strips
+ENDIF
     call index
     ld b,a
     inc hl

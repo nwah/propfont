@@ -9,9 +9,6 @@
 .export   _pf_set_stride
 _pf_set_stride = pf_set_stride
 .endif
-.ifdef PF_COLOR
-.export   _pf_set_colors
-.endif
 
 .code
 _pf_init:
@@ -60,7 +57,12 @@ _pf_text_width:
         stx pf_str+1
         jmp pf_text_width
 
-.ifdef PF_COLOR
+.if .defined(PF_ALL) .or .defined(PF_GR8) .or .defined(PF_GR15)
+.export   _pf_set_graphics
+_pf_set_graphics = pf_set_graphics
+.endif
+.if .defined(PF_ALL) .or .defined(PF_GR15)
+.export   _pf_set_colors
 _pf_set_colors:
         and #3
         sta pf_ptr

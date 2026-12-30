@@ -1,30 +1,45 @@
-* Runs the cases at CASES on a CoCo 3 with 80 or 160 bytes a line (-DPF_COCO3), and sends
-* to the Becker port what each one changed, and the text's width: see tests/run_coco3.py.
-* If the count of cases is 0, it is a timing run instead.
+* Runs the cases at CASES on a CoCo 3 and sends to the Becker port what each one changed, and
+* the text's width: see tests/run_coco3.py. With -DMULTI, the library is one with the CoCo 3's
+* modes. If the count of cases is 0, it is a timing run instead.
         INCLUDE "propfont.inc"
         IFDEF STYLED
         INCLUDE "pf_style.inc"
         ENDC
 start   EXPORT
-CASES   equ     $3800
+CASES   equ     $4C00
 BECKER  equ     $FF42
-* The screen, with room before and after it where nothing may be written. It takes five
-* 8K blocks of the MMU, logical $6000-$FFFF; $FE00-$FEFF stays the machine's (MC3)
-REGION  equ     $6000
-REGEND  equ     $F800
-SCREEN  equ     $6400
-BLOCK   equ     $30             ; the first of them
-PHYS    equ     BLOCK*1024+(SCREEN-REGION)/8    ; the screen's address / 8, for the GIME
+STACK   equ     $1600           ; the bss is below it
+* The screen, with room before and after it where nothing may be written. It is in the five
+* 8K blocks that are at $6000-$FFFF from the start, so what is loaded below REGION stays
+REGION  equ     $6800
+REGEND  equ     $FC00
+SCREEN  equ     $6C00
+MOVED   equ     200             ; how far pf_set_screen moves it
+BLOCK   equ     $3B             ; the first of them
+PHYS    equ     BLOCK*1024+(SCREEN-$6000)/8     ; the screen's address / 8, for the GIME
+VRES    equ     $7E             ; 320x225, 16 colors. It does not matter to the drawing
 
-        IFEQ    PF_COCO3-80
-VRES    equ     $74             ; 640x225, 2 colors
-        ELSE
-VRES    equ     $7D             ; 640x225, 4 colors
+        IFDEF MULTI
+_pf_set_graphics IMPORT
+_pf_set_colors  IMPORT
         ENDC
+
+* A case's flags
+BEFORE  equ     1               ; call pf_set_colors before pf_set_mode
+AFTER   equ     2               ; or after it
+SAME    equ     4               ; don't call pf_set_mode: it is the last case's
+REFONT  equ     8               ; call pf_set_font
+FROMC   equ     16              ; call pf_set_colors and pf_set_graphics as C does
+NEWG    equ     32              ; call pf_set_graphics first
+NOCLIP  equ     64              ; don't set the clip rectangle
+* and of its byte "more"; the high 4 bits say what a timing run calls
+KEEP    equ     1               ; don't call pf_set_style
+MOVE    equ     2               ; pf_set_screen to SCREEN + MOVED
+BACK    equ     4               ; and to SCREEN
 
         SECTION code
 start   orcc    #$50
-        lds     #$1000
+        lds     #STACK
         sta     $FFD9           ; 1.79 MHz
         lda     #$4C            ; CoCo 3 mode, MMU, constant $FE00 page, ROM off below
         sta     $FF90
@@ -32,7 +47,7 @@ start   orcc    #$50
         clr     $FF91           ; MMU task 0
         ldx     #checkmap
         jsr     map
-        lda     #$80            ; the GIME's graphics mode, to run with it set
+        lda     #$80            ; a GIME graphics mode, to run with it set
         sta     $FF98
         lda     #VRES
         sta     $FF99
@@ -56,22 +71,35 @@ filled  ldx     #magic
         lbsr    text4
         ldx     #SCREEN
         jsr     pf_init
-        ldu     #lines          ; pf_line for a few lines
-line    ldb     ,u+
-        pshs    u
-        jsr     pf_line
-        puls    u
-        sta     BECKER
-        stb     BECKER
-        cmpu    #linesend
-        blo     line
+        lbsr    sendlines
         ldu     #CASES
-        lbsr    word
-        std     font
-        ldb     ,u+
-        stb     left
-        ldx     font
+        ldd     ,u++            ; the count, and whether to try the graphics modes
+        sta     left
+        stb     probe
+        ldx     #fonts
+header  lbsr    word
+        std     ,x++
+        cmpx    #fonts+8
+        blo     header
+        stu     first
+        IFDEF MULTI
+        tst     probe
+        beq     ready
+        ldu     #probes         ; pf_line in each mode, and after numbers that are ignored
+probing ldb     ,u+
+        pshs    u
+        jsr     pf_set_graphics
+        lbsr    sendlines
+        puls    u
+        cmpu    #probesend
+        blo     probing
+        ldx     #SCREEN
+        jsr     pf_init         ; and start again from the other modes
+ready   equ     *
+        ENDC
+        ldx     fonts
         jsr     pf_set_font
+        ldu     first
         tst     left
         lbeq    timing
 case    lbsr    setup
@@ -105,6 +133,19 @@ case    lbsr    setup
         ldx     #done
         lbsr    text4
 stop    bra     stop
+
+* pf_line for a few lines
+sendlines
+        ldu     #lines
+sl_line ldb     ,u+
+        pshs    u
+        jsr     pf_line
+        puls    u
+        sta     BECKER
+        stb     BECKER
+        cmpu    #linesend
+        blo     sl_line
+        rts
 
 text4   ldb     #4
 t4      lda     ,x+
@@ -175,24 +216,87 @@ word    ldb     ,u+
         lda     ,u+
         rts
 
-* Case at U -> clip and mode set, D, X, Y for pf_draw, U = next case
-setup   ldb     ,u+
-        IFDEF STYLED
-        pshs    b
-        ldb     ,u
-        jsr     pf_set_style
-        puls    b
+* Case at U -> everything set, D, X, Y for pf_draw, U = next case
+setup   ldd     ,u++            ; mode, style
+        std     dmode
+        ldd     ,u++            ; flags, colors
+        std     flags
+        ldd     ,u++            ; graphics, more
+        std     gmode
+        ldb     ,u+             ; font
+        aslb
+        ldx     #fonts
+        ldx     b,x
+        stx     font
+        IFDEF MULTI
+        lda     flags
+        bita    #NEWG
+        beq     s_font
+        ldb     gmode
+        bita    #FROMC
+        bne     s_cg
+        jsr     pf_set_graphics
+        bra     s_font
+s_cg    lda     #$A5            ; C passes words: the high byte doesn't matter
+        pshs    d
+        jsr     _pf_set_graphics
+        leas    2,s
         ENDC
-        leau    1,u
+s_font  lda     flags
+        bita    #REFONT
+        beq     s_first
+        ldx     font
+        jsr     pf_set_font
+s_first equ     *
+        IFDEF MULTI
+        lda     flags
+        bita    #BEFORE
+        beq     s_mode
+        lbsr    colors
+        ENDC
+s_mode  lda     flags
+        bita    #SAME
+        bne     s_after
+        ldb     dmode
         jsr     pf_set_mode
-        lbsr    word
+s_after equ     *
+        IFDEF MULTI
+        lda     flags
+        bita    #AFTER
+        beq     s_style
+        lbsr    colors
+        ENDC
+s_style equ     *
+        IFDEF STYLED
+        lda     more
+        bita    #KEEP
+        bne     s_move
+        ldb     dstyle
+        jsr     pf_set_style
+        ENDC
+s_move  lda     more
+        bita    #MOVE
+        beq     s_back
+        ldx     #SCREEN+MOVED
+        jsr     pf_set_screen
+s_back  lda     more
+        bita    #BACK
+        beq     s_clip
+        ldx     #SCREEN
+        jsr     pf_set_screen
+s_clip  lda     flags
+        bita    #NOCLIP
+        beq     s_set
+        leau    6,u
+        bra     s_at
+s_set   lbsr    word
         std     pf_clip_l
         lbsr    word
         std     pf_clip_r
         ldd     ,u++
         std     pf_clip_t
         jsr     pf_set_clip
-        lbsr    word
+s_at    lbsr    word
         std     x
         lbsr    word
         tfr     d,y
@@ -203,18 +307,48 @@ skip    tst     ,u+
         ldd     x
         rts
 
-* Draw one case for 256 fields, and send how many times that worked: high, low.
-* Counts fields in the field sync interrupt.
+        IFDEF MULTI
+colors  lda     flags
+        bita    #FROMC
+        bne     c_call
+        ldb     color
+        jmp     pf_set_colors
+c_call  lda     #$A5
+        ldb     color
+        pshs    d               ; the background: B's low bits
+        lsrb
+        lsrb
+        lsrb
+        lsrb
+        pshs    d               ; the text
+        jsr     _pf_set_colors
+        leas    4,s
+        rts
+        ENDC
+
+* Draw one case for 256 fields, and send how many times that worked: 3 bytes, the high one
+* first. Counts fields in the field sync interrupt. The case can ask for other routines than
+* pf_draw to be called: see operations.
 timing  ldd     #irq
         std     $010D
         lda     #$7E
         sta     $010C
         lbsr    setup
         sty     y
+        ldb     more
+        lsrb
+        lsrb
+        lsrb
+        lsrb
+        aslb
+        ldx     #operations
+        ldx     b,x
+        stx     op+1
         ldx     #drawmap
         lbsr    map
         ldd     #0
         std     draws
+        clr     drawshi
         lda     $FF01           ; no line interrupts
         anda    #$FE
         sta     $FF01
@@ -230,16 +364,16 @@ sync    tst     fields
 again   ldd     x
         ldy     y
         ldx     textp
-        IFDEF STYLED
-        jsr     pf_draw_styled
-        ELSE
-        jsr     pf_draw
-        ENDC
+op      jsr     >0
         ldd     draws
         addd    #1
         std     draws
-        tst     over
+        bne     counted
+        inc     drawshi
+counted tst     over
         beq     again
+        lda     drawshi
+        sta     BECKER
         ldd     draws
         sta     BECKER
         stb     BECKER
@@ -249,6 +383,16 @@ irq     lda     $FF02
         bne     irqend
         inc     >over
 irqend  rti
+
+nothing rts
+restart ldx     #SCREEN
+        jmp     pf_init
+        IFDEF MULTI
+recolor ldb     color
+        jmp     pf_set_colors
+regraph ldb     gmode
+        jmp     pf_set_graphics
+        ENDC
         ENDSECTION
 
         SECTION rodata
@@ -256,6 +400,17 @@ magic   fcc     "PF3!"
 done    fcc     "DONE"
 lines   fcb     0,1,2,7,8,100,191,192,200,224
 linesend
+* What a timing run can call
+        IFDEF STYLED
+operations fdb  pf_draw_styled,nothing,restart
+        ELSE
+operations fdb  pf_draw,nothing,restart
+        ENDC
+        IFDEF MULTI
+        fdb     recolor,regraph
+probes  fcb     0,1,2,3,4,5,9,128,255
+probesend
+        ENDC
 * The MMU blocks of $6000-$FFFF while drawing, and while the result is read
 drawmap fcb     BLOCK,BLOCK+1,BLOCK+2,BLOCK+3,BLOCK+4
 checkmap fcb    BLOCK,BLOCK+1,BLOCK+2,BLOCK+3,BLOCK+4
@@ -264,12 +419,22 @@ checkmap fcb    BLOCK,BLOCK+1,BLOCK+2,BLOCK+3,BLOCK+4
         SECTION rwdata
 over    fcb     0
 key     fcb     0
+fonts   fdb     0,0,0,0
 font    fdb     0
+first   fdb     0
 left    fcb     0
+probe   fcb     0
 width   fdb     0
 textp   fdb     0
 x       fdb     0
 y       fdb     0
 draws   fdb     0
+drawshi fcb     0
+dmode   fcb     0
+dstyle  fcb     0
+flags   fcb     0
+color   fcb     0               ; after flags
+gmode   fcb     0
+more    fcb     0               ; after gmode
 fields  fcb     0
         ENDSECTION

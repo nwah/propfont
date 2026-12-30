@@ -4,7 +4,7 @@ MADS is mads on PATH, or what the environment variable MADS says."""
 import os, subprocess
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CODE, BSS, DRIVER = 0x0200, 0x1400, 0x2700
-COLOR = 0x0200, 0x1A00, 0x3200        # the same with PF_COLOR: more code and variables
+MODES = 0x0200, 0x2200, 0x3A00        # with PF_ALL, PF_GR15 or PF_GR8: more code and variables
 FILES = 'propfont', 'pf_charset', 'pf_style', 'pf_wrap', 'pf_box'
 ZERO_PAGE = 'pf_ptr', 'pf_str', 'pf_x', 'pf_y'
 def config(code, driver):
@@ -27,11 +27,12 @@ SEGMENTS {{
 }}
 '''
 
-def library(d, tables='4', color=False):
-    """Assemble it in directory d; return what cl65 needs to link with it"""
-    code, bss, driver = COLOR if color else (CODE, BSS, DRIVER)
+def library(d, tables='4', modes=None):
+    """Assemble it in directory d; return what cl65 needs to link with it.
+    modes: 'PF_ALL', 'PF_GR15' or 'PF_GR8', for the other graphics modes."""
+    code, bss, driver = MODES if modes else (CODE, BSS, DRIVER)
     with open(d + '/library.asm', 'w') as f:
-        f.write(f' opt h-\nPF_BSS = {bss}\nPF_TABLES = {tables}\n' + 'PF_COLOR = 1\n' * color +
+        f.write(f' opt h-\nPF_BSS = {bss}\nPF_TABLES = {tables}\n' + (f'{modes} = 1\n' if modes else '') +
                 f' org {code}\n' +
                 ''.join(f" icl '{name}.asm'\n" for name in FILES) +
                 f' ert *>{bss}\n ert ?pf_bss>{driver}\n')

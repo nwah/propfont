@@ -14,18 +14,18 @@ Fast proportional text for 8-bit machines, on 1-bit-per-pixel screens and some i
 | Machine | Screen | Compiler | Chars/sec |
 |---|---|---|---|
 | [Atari 8-bit](#atari-8-bit) | GRAPHICS 8 (ANTIC F), 320x192 | cc65, [MADS](#mad-assembler-mads) | 2,820 |
-| | [GRAPHICS 15 and 7](#color-on-the-atari), 160 pixels, 4 colors | | 2,430 |
+| | [GRAPHICS 15](#more-graphics-modes-on-the-atari), 160x192, 4 colors, and others | | 2,410 |
 | [Apple II](#apple-ii) | hi-res, 280x192 | cc65 | 2,400 |
 | [Commodore 64](#commodore-64) | bitmap mode, 320x200 | cc65 | 2,330 |
 | [MSX](#msx) | SCREEN 2 and 4, 256x192 | z88dk, [SDCC](#sdcc) | 2,750 |
-| [MSX2](#msx2) | SCREEN 5, 256x212, 16 colors | z88dk, [SDCC](#sdcc) | 1,210 |
-| | SCREEN 6, 512x212, 4 colors | | 1,450 |
-| | SCREEN 7, 512x212, 16 colors | | 1,280 |
-| | SCREEN 8, 256x212, 256 colors | | 1,070 |
+| [MSX2](#msx2) | SCREEN 5, 256x212, 16 colors | z88dk, [SDCC](#sdcc) | 1,190 |
+| | SCREEN 6, 512x212, 4 colors | | 1,420 |
+| | SCREEN 7, 512x212, 16 colors | | 1,260 |
+| | SCREEN 8, 256x212, 256 colors | | 1,050 |
 | [ZX Spectrum](#zx-spectrum) | 256x192 | z88dk, [SDCC](#sdcc) | 3,010 |
 | [Coleco Adam](#coleco-adam) | graphics mode 2, 256x192 | z88dk | 2,730 |
 | [CoCo](#coco) | PMODE 4, 256x192 | cmoc | 2,080 |
-| [CoCo 3](#coco-3) | 640x192 and others | cmoc | 4,030 |
+| [CoCo 3](#coco-3) | 640x192 and others | cmoc | 4,020 |
 
 The speeds are what the demos show with the same narrow 11-row font (4 pixels a
 character on average), in PF_COPY with the screen on. They were measured in
@@ -36,8 +36,8 @@ and GRAPHICS 15's is with the 10-row Helvetica 8.
 ## Build
 
     make                 # every library, and the Atari's demo.xex, hello.xex, intl.xex and styles.xex
-    make TARGET=atari    # only build/propfont-atari.lib (or apple2, c64, msx, zx, adam, coco, msx-screen5 to 8,
-                         # sdcc-msx, sdcc-zx, sdcc-msx-screen5 to 8)
+    make TARGET=atari    # only build/propfont-atari.lib (or apple2, c64, msx, zx, adam, coco, sdcc-msx, sdcc-zx)
+    make TARGET=atari-all   # only the one with all graphics modes (or msx-all, sdcc-msx-all, coco-all)
 
 Needs cc65 on `PATH` for the Atari, Apple II and C64, and z88dk for the MSX, ZX
 Spectrum and Adam (skipped without it). The libraries for [SDCC](#sdcc) need both z88dk and SDCC. The CoCo needs cmoc and lwtools: `make` skips it
@@ -63,6 +63,41 @@ reference](#api-reference) explains each function.
 For Mad-Assembler there is source to include, in `src/mads`: see [its section](#mad-assembler-mads).
 
 The font has to be in your machine's own format: see the next section.
+
+### Graphics modes
+
+The Atari, MSX and CoCo have several bitmap modes, and two libraries each. Both have the same functions
+and headers, so you can start with one and link the other later:
+
+| Machine | The basic library | The one with all modes |
+|---|---|---|
+| [Atari](#more-graphics-modes-on-the-atari) | `propfont-atari.lib`: GRAPHICS 8 | `propfont-atari-all.lib`: GRAPHICS 6, 7, 8, 14 and 15 |
+| [MSX](#msx2) | `propfont-msx.lib`: SCREEN 2 and 4 | `propfont-msx-all.lib`: SCREEN 2, 4, 5, 6, 7 and 8 |
+| [CoCo](#coco-3) | `libpropfont-coco.a`: PMODE 4 | `libpropfont-coco-all.a`: PMODE 4 and HSCREEN 1 to 4 |
+
+The basic one is smaller. With the other, `pf_set_graphics` chooses the mode, as often as you
+like, and `pf_set_colors` the colors:
+
+```c
+pf_init(screen);            /* starts in the basic library's mode */
+pf_set_font(font);
+pf_set_graphics(15);        /* the Atari's GRAPHICS 15 */
+pf_set_colors(1, 0);        /* text, background */
+pf_draw(20, 50, "In color");
+```
+
+They take the same fonts. The program still sets the machine's own mode, as with `_graphics(15 + 16)`.
+
+<a id="custom-libraries"></a>
+**For less memory**, build a library with only the modes you need. `TABLES` is optional, for [fewer
+shift tables](#less-memory):
+
+    make TARGET=atari MODES="8 15"         # build/propfont-atari-8-15.lib
+    make TARGET=msx MODES="2 5" TABLES=2   # build/propfont-msx-2-5-2k.lib
+    make TARGET=coco MODES="0 3"           # build/libpropfont-coco-0-3.a
+
+These are the numbers that `pf_set_graphics` takes. If the basic mode isn't one of them, `pf_init`
+starts in another, so call `pf_set_graphics` in any case.
 
 ## Preparing fonts
 
@@ -212,6 +247,7 @@ the same names; how to call them is [below](#from-assembly).
 - [Setup](#setup)
   - [`pf_init`](#pf_init): start up, and choose the screen
   - [`pf_set_screen`](#pf_set_screen): draw on another screen
+  - [`pf_set_graphics`](#pf_set_graphics): choose the graphics mode (Atari, MSX and CoCo, in the library with all modes)
   - [`pf_set_stride`](#pf_set_stride): set the length of a screen line (Atari)
 - [Fonts](#fonts)
   - [`pf_set_font`](#pf_set_font): choose the font
@@ -219,7 +255,7 @@ the same names; how to call them is [below](#from-assembly).
   - [`pf_from_full_charset`](#pf_from_full_charset): the same, from a whole 2K character set (MSX)
   - [`pf_from_intl_charset`](#pf_from_intl_charset): the same, from an international character set (Atari)
 - [Drawing](#drawing)
-  - [`pf_set_colors`](#pf_set_colors): set the colors (MSX2, SCREEN 5 to 8, and the Atari's GRAPHICS 15 and 7)
+  - [`pf_set_colors`](#pf_set_colors): set the colors (in the same library)
   - [`pf_draw`](#pf_draw): draw a string
   - [`pf_set_mode`](#pf_set_mode): set the drawing mode
   - [`pf_set_clip`](#pf_set_clip): set the clip rectangle
@@ -267,6 +303,25 @@ void pf_set_screen(void *screen);
 
 Draws on another screen from now on, for example a hidden page. The font, mode and
 clip rectangle stay as they are, and it is much quicker than `pf_init`.
+
+<a id="pf_set_graphics"></a>
+
+```c
+void pf_set_graphics(unsigned char mode);
+```
+
+*Only in the [library with all modes](#graphics-modes).* Draws in another of the machine's graphics
+modes from now on:
+
+| Machine | `mode` |
+|---|---|
+| Atari | the GRAPHICS number: 6, 7, 8, 14 or 15, also with 16 or 32 added |
+| MSX | the SCREEN number: 2, 4, 5, 6, 7 or 8 |
+| CoCo | 0 for PMODE 4, or the HSCREEN number: 1 to 4 |
+
+Call it after `pf_init`. It sets the line length, and the clip rectangle to that mode's whole
+screen. On the MSX and CoCo it also sets the colors to the mode's first ones. The font, the drawing mode, the style and the screen's
+address stay. It doesn't change what the machine shows, and other numbers do nothing.
 
 <a id="pf_set_stride"></a>
 
@@ -337,8 +392,20 @@ See [International characters](#international-characters).
 void pf_set_colors(unsigned char text, unsigned char background);
 ```
 
-*MSX2's SCREEN 5 to 8 and the Atari's GRAPHICS 15 and 7, with their own libraries.* Sets the colors
-to draw in. See [MSX2](#msx2) and [Color on the Atari](#color-on-the-atari).
+*Only in the [library with all modes](#graphics-modes).* Sets the colors to draw in, in these modes:
+
+| Mode | Colors | At first |
+|---|---|---|
+| Atari, GRAPHICS 7 and 15 | 0-3 | 1 on 0 |
+| MSX2, SCREEN 5 and 7 | 0-15 | 15 on 4 |
+| MSX2, SCREEN 6 | 0-3 | 3 on 1 |
+| MSX2, SCREEN 8 | 0-255 | 255 on 3 |
+| CoCo 3, HSCREEN 1 and 4 | 0-3 | 1 on 0 |
+| CoCo 3, HSCREEN 2 | 0-15 | 1 on 0 |
+
+The drawing modes work in these two colors. PF_OR leaves the pixels around the text as they are, PF_ERASE
+draws the text in the background's color, and PF_XOR changes each color into the other. Other
+colors change too, but come back when you draw the same again. In the other graphics modes it does nothing.
 
 <a id="pf_draw"></a>
 
@@ -519,7 +586,8 @@ not tested on the Apple II and C64, which share the Atari's code.
 | `pf_from_intl_charset` | as `pf_from_charset` (Atari) | – |
 | `pf_from_full_charset` | – | DE = buffer, HL = characters (MSX) |
 | `pf_draw` | `pf_x`, `pf_y`, `pf_str` = text | DE = x, BC = y, HL = text |
-| `pf_set_colors` | A = text * 16 + background (Atari, `PF_COLOR`) | A = text * 16 + background (MSX2); in SCREEN 8, see `propfont.inc` |
+| `pf_set_graphics` | A = mode (Atari) | A = mode (MSX) |
+| `pf_set_colors` | A = text * 16 + background (Atari) | D = text, E = background (MSX) |
 | `pf_set_mode` | A = mode | A = mode |
 | `pf_set_clip` | the `pf_clip_` variables | the `pf_clip_` variables |
 | `pf_text_width` | `pf_str` = text; returns A (low), X (high) | HL = text; returns HL |
@@ -548,6 +616,9 @@ shifted by table lookup. The row code is unrolled and entered at the font's
 height. Clipping costs little: only the bytes at the left and right edges are
 masked. A glyph wider than a screen byte is a chain of pieces, checked for only
 when a glyph fills a byte.
+
+In modes with 2, 4 or 8 bits a pixel, the same fonts are used: the finished bytes are looked up in
+tables that widen them into the two colors.
 
 There are three cores: `src/cc65/propfont.s` for the 6502, `src/z88dk/propfont.asm`
 for the Z80 and `src/cmoc/propfont.asm` for the 6809, which shifts with `MUL` as well as
@@ -583,59 +654,53 @@ See `demos/atari/hello.c` for C and `demos/atari/demo.s` for assembly.
   the ROM's at $E000.
 - For other line lengths than 40 bytes, up to 48, call `pf_set_stride` after
   `pf_init`.
-- For GRAPHICS 15 and 7, there is a [version in color](#color-on-the-atari). GRAPHICS 6 and 14
-  [work too](#graphics-6-and-14).
+- For GRAPHICS 15 in color, and others, see [below](#more-graphics-modes-on-the-atari).
 - Uses 90 bytes of zero page, about 2.7K of code and tables, and about 4.5K of
   BSS, most of it shift tables. There are versions with [fewer tables](#less-memory).
 
-### Color on the Atari
+### More graphics modes on the Atari
 
 ![GRAPHICS 15 in color: the same line in three colors, text on colored backgrounds, bold and underlined text, wrapped text in a panel, transparent text over an orange band and an inverted line](docs/images/demo-atari-color.png)
 
-    make TARGET=atari-color      # build/propfont-atari-color.lib
+    make TARGET=atari-all        # build/propfont-atari-all.lib
     make colordemo               # build/color.xex, in GRAPHICS 15
-    make test-color              # random drawings in sim65
+    make test-modes              # random drawings in all modes, in sim65
 
-    cl65 -t atari -D PF_COLOR -I src/cc65 ... program.c build/propfont-atari-color.lib
+`propfont-atari-all.lib` draws in these, without a text window (add 16 to the number):
 
-GRAPHICS 15 (160x192) and 7 (160x96) have 4 colors, and their own library, with the same functions
-and one more. It draws any font, in any two of the colors. Define `PF_COLOR` before including
-`propfont.h`, or with `-D`:
+| GRAPHICS | Pixels | Colors | Bytes a line |
+|---|---|---|---|
+| 6 | 160x96 | 2 | 20 |
+| 7 | 160x96 | 4 | 40 |
+| 8 | 320x192 | 2 | 40 |
+| 14 | 160x192 | 2 | 20 |
+| 15 | 160x192 | 4 | 40 |
 
 ```c
 _graphics(15 + 16);
 pf_init((void *)PEEKW(88));
+pf_set_graphics(15);
 pf_set_font(font);
-pf_set_colors(1, 0);                /* text, background */
+pf_set_colors(1, 0);                /* text, background: any of the 4 colors */
 pf_draw(20, 50, "Color 1, from pixel 20");
 ```
 
-- `pf_init` sets color 1 on 0. `pf_set_colors` takes about 1.7 ms.
-- PF_OR leaves the pixels around the text as they are, PF_ERASE draws the text in the background's
-  color, and PF_XOR changes each of the two colors into the other. Other colors change too, but come back
-  when you draw the same again.
-- In GRAPHICS 7, call `pf_set_clip(0, 0, 160, 96)` after `pf_init`.
-- Pixels are twice as wide as in GRAPHICS 8, so narrow fonts look best. Small italics are hard to read.
-- It takes 1.4K more code and 1K more BSS than the GRAPHICS 8 library, and 3 more bytes of zero
-  page. There are versions with [fewer shift tables](#less-memory), `propfont-atari-color-2k.lib` and `-0k.lib`.
-- In [MADS](#mad-assembler-mads), write `PF_COLOR = 1` before the `icl`. `pf_set_colors` takes the text's color * 16 +
-  the background's in A.
+- **Mixed screens:** if your display list has lines of both GRAPHICS 8 and 15, call `pf_set_graphics`
+  before drawing in each part. Both have 40 bytes a line, so `pf_set_screen` can stay the same;
+  set the clip rectangle to each part's lines.
+- **Memory:** 2.6K more code than the basic library and 1K more BSS, and 3 more bytes of zero page. With
+  [only GRAPHICS 7 and 15](#custom-libraries), it is 1.6K more code.
+- Pixels are twice as wide as in GRAPHICS 8 in the others, so narrow fonts look best. Small italics are hard to read.
+- `pf_set_colors` takes about 1.7 ms.
+- In [MADS](#mad-assembler-mads), write `PF_ALL = 1` before the `icl`, or `PF_GR15 = 1` for only GRAPHICS 7 and 15.
 
-Cycles a character, for the same 9-row font as [below](#less-memory):
+Cycles a character, for a 9-row font:
 
-| PF_COPY | PF_INVERT | PF_OR, PF_ERASE | PF_XOR |
-|---|---|---|---|
-| 503 | 524 | 648 | 637 |
-
-### GRAPHICS 6 and 14
-
-These have 2 colors, 160 pixels to a line, and use the ordinary library. After `pf_init`, tell it
-the size of the screen:
-
-```c
-pf_set_stride(20);
-pf_set_clip(0, 0, 160, 192);        /* GRAPHICS 6: 96 lines */
-```
+| | PF_COPY | PF_INVERT | PF_OR | PF_XOR | PF_ERASE |
+|---|---|---|---|---|---|
+| GRAPHICS 15 | 513 | 535 | 660 | 647 | 659 |
+| GRAPHICS 8 | 393 | 404 | 421 | 421 | 432 |
+| GRAPHICS 8, basic library | 391 | 401 | 418 | 418 | 429 |
 
 ### Less memory
 
@@ -660,7 +725,8 @@ On the Z80, for the same font on the Spectrum:
 | `propfont-zx-2k.lib` | 2K | 3K | 1,131 | 13% slower |
 | `propfont-zx-0k.lib` | none | 1K | 1,536 | 54% slower |
 
-The other machines' are named the same way: `c64`, `msx` and `adam` in place of `atari` or `zx`. A
+The other machines' are named the same way: `c64`, `msx` and `adam` in place of `atari` or `zx`. The
+libraries with all graphics modes have all the tables: for fewer, [build your own](#custom-libraries). A
 program that defines `PF_WORK` needs only that much room there. In MADS, define `PF_TABLES` as 2 or 0
 before the `icl`. The Apple II's tables are already small, at 1.75K.
 
@@ -718,7 +784,7 @@ and the comments at the top of each file.
 - Uses about 2.5K for the code and 4.2K for tables and variables, which go right after the code (up
   to 255 bytes more, to align them). Define `PF_BSS` to put them elsewhere, best at a page
   boundary. With all the files, it is 4.3K and 4.8K. For [less](#less-memory), define `PF_TABLES`.
-- For GRAPHICS 15 and 7, define `PF_COLOR`: see [Color on the Atari](#color-on-the-atari).
+- For [more graphics modes](#more-graphics-modes-on-the-atari), define `PF_ALL`. That takes 3 more bytes of zero page.
 - Everything but the `pf_` and `PF_` names is in `.local` blocks, out of the way of your labels.
 
 `demos/mads/hello.asm` is the program above, and `demos/mads/wrap.asm` has wrapped and styled text:
@@ -947,7 +1013,7 @@ MSX and Spectrum with sccz80 or zsdcc). From assembly, see `src/z88dk/propfont.i
 
 This is the main MSX library, for SCREEN 2 on any MSX and SCREEN 4 on an MSX2, which has the same
 patterns. It takes the least memory, and PF_COPY is about twice as fast as in the MSX2's
-[SCREEN 5 to 8](#msx2), which have their own libraries. PF_COPY and PF_INVERT write straight to the VDP:
+[SCREEN 5 to 8](#msx2), which need the library with all modes. PF_COPY and PF_INVERT write straight to the VDP:
 about 2,600 characters a second for a wider 11-row font (8,000 on a turboR's R800,
 which the demo switches on). The other modes read the screen first and run at about
 half that speed.
@@ -995,8 +1061,8 @@ VDP_Poke_16K(208, 0x1B00);                  /* no sprites */
 pf_init(PF_SCREEN);
 ```
 
-For SCREEN 5 to 8, define `PF_SCREEN5` to `PF_SCREEN8` too and link `propfont-sdcc-msx-screen5.lib` to
-`8`. They need no such preparation: for example, call `VDP_SetMode(VDP_MODE_SCREEN5)`, clear the screen, and `pf_init`.
+For [SCREEN 5 to 8](#msx2), link `propfont-sdcc-msx-all.lib`. They need no such preparation: for example, call
+`VDP_SetMode(VDP_MODE_SCREEN5)`, clear the screen, `pf_init(PF_SCREEN)` and `pf_set_graphics(5)`.
 
 - `Print_SetTextFont` puts its characters in the same patterns, so don't use it on the same part of
   the screen.
@@ -1004,22 +1070,22 @@ For SCREEN 5 to 8, define `PF_SCREEN5` to `PF_SCREEN8` too and link `propfont-sd
 
 ### MSX2
 
-    make TARGET=msx-screen5      # build/propfont-msx-screen5.lib; also 6, 7 and 8, and sdcc-msx-screen5
-    make test-msx2               # random drawings in openMSX, in all four
+    make TARGET=msx-all          # build/propfont-msx-all.lib, or sdcc-msx-all for SDCC
+    make test-msx2               # random drawings in openMSX, in all of them
 
-For SCREEN 2 and 4, use the [main library](#msx). SCREEN 5 to 8 each have their own, with the same functions and one more, for the colors.
-Define `PF_SCREEN5`, `PF_SCREEN6`, `PF_SCREEN7` or `PF_SCREEN8` before including `propfont.h`, or
-with `-D`, and link the library with the same number:
+`propfont-msx-all.lib` draws in SCREEN 5 to 8 as well as 2 and 4:
 
 ```c
 pf_init(PF_SCREEN);                 /* page 0 */
+pf_set_graphics(5);
 pf_set_colors(15, 4);               /* text, background */
 pf_set_font(font);
 pf_draw(8, 8, "White on blue");
 ```
 
-| SCREEN | Pixels | Colors | From `pf_init` | Pages | More RAM |
+| SCREEN | Pixels | Colors | At first | Pages | Tables for the colors |
 |---|---|---|---|---|---|
+| 2, 4 | 256x192 | the color table's | – | – | – |
 | 5 | 256x212 | 0-15 | 15 on 4 | 0-3 | 2K |
 | 6 | 512x212 | 0-3 | 3 on 1 | 0-3 | 1K |
 | 7 | 512x212 | 0-15 | 15 on 4 | 0-1 | 2K |
@@ -1029,14 +1095,12 @@ pf_draw(8, 8, "White on blue");
 
 *SCREEN 5, 7 and 8, from MSXgl programs*
 
-- The colors take RAM for tables, on top of the 5K, 3K or 1K that the library needs with all, half or
-  none of the shift tables. A 32K cartridge has only 13K of RAM for everything, so with styles and
-  wrapping too, use a `-2k` or `-0k` library.
-- `pf_set_colors` takes 7 ms in SCREEN 5 and 7, 6 ms in 6, and 1 ms in 8.
+- **Memory:** 8.5K for the code and 7K for tables, against 1.9K and 5K for the basic library. SCREEN 2 is about 4%
+  slower than there. A 32K cartridge has only 13K of RAM for everything, so with styles and wrapping too,
+  [build a library](#custom-libraries) with only your modes, and with fewer shift tables.
+- `pf_set_colors` takes 7 ms in SCREEN 5 and 7, 6 ms in 6, and 1 ms in 8. `pf_set_graphics` takes 16 ms in SCREEN 5 and 7,
+  12 ms in 6, 2 ms in 8, and under 1 ms in 2 and 4.
 - `pf_init` and `pf_set_screen` take a page, so you can draw on a hidden one.
-- The modes work in the two colors. PF_OR leaves the pixels around the text as they are, PF_ERASE
-  draws the text in the background's color, and PF_XOR changes each color into the other. Other
-  colors change too, but come back when you draw the same again.
 - Pixels in SCREEN 6 and 7 are half as wide, so text looks narrow there. Wide or bold fonts look best.
 - The program sets the mode. Finish any VDP command that draws in the same place first. Afterwards
   register 14 is 0, as the BIOS expects.
@@ -1045,10 +1109,10 @@ In characters a second, on a Panasonic FS-A1WSX in openMSX:
 
 | SCREEN | ROM's characters, 8 rows: PF_COPY | PF_OR | PF_XOR | Narrow 11-row font: PF_COPY | PF_OR |
 |---|---|---|---|---|---|
-| 5 | 1,325 | 1,050 | 1,100 | 1,210 | 1,020 |
-| 6 | 1,590 | 1,310 | 1,340 | 1,450 | 1,250 |
-| 7 | 1,410 | 1,110 | 1,150 | 1,280 | 1,070 |
-| 8 | 1,140 | 1,280 | 750 | 1,070 | 1,180 |
+| 5 | 1,300 | 1,040 | 1,080 | 1,190 | 1,000 |
+| 6 | 1,560 | 1,290 | 1,320 | 1,420 | 1,230 |
+| 7 | 1,390 | 1,090 | 1,140 | 1,260 | 1,050 |
+| 8 | 1,120 | 1,260 | 750 | 1,050 | 1,160 |
 
 ### International characters on the MSX
 
@@ -1219,45 +1283,52 @@ It has not been run on a real machine.
 
 ### CoCo 3
 
-![The CoCo 3 demo, in 640x192](docs/images/demo-coco3.png)
+<img src="docs/images/demo-coco3.png" width="49%" alt="The CoCo 3 demo, in 640x192"> <img src="docs/images/demo-coco3-color.png" width="49%" alt="Text in 16 colors in 320x192: on colored backgrounds, in all styles, wrapped, and transparent over colored bars">
 
-    make build/libpropfont-coco3-80.a build/libpropfont-coco3-160.a
-    make coco3demo FONT=file.pf  # build/fontdemo-coco3.bin, for LOADM and EXEC
+    make TARGET=coco-all         # build/libpropfont-coco-all.a
+    make coco3demo FONT=file.pf  # build/fontdemo-coco3.bin, 640x192 in 2 colors
+    make color3demo              # build/color3.bin, 320x192 in 16 colors
     make test-coco3              # random drawings in XRoar
 
-    cmoc -DPF_COCO3=80 -Isrc/cmoc ... program.c -Lbuild -lpropfont-coco3-80
+    cmoc -Isrc/cmoc ... program.c -Lbuild -lpropfont-coco-all
 
-The library above also works in a CoCo 3's PMODE 4. For the GIME's own modes there are two more, for
-80 and 160 bytes a line. Define `PF_COCO3` as that number before including `propfont.h`, or with `-D`:
+The basic library also works in a CoCo 3's PMODE 4. `libpropfont-coco-all.a` has the GIME's modes
+too. Call `pf_set_graphics` with the HSCREEN number:
 
-| Mode | HSCREEN | Bytes a line | Bits a pixel | `PF_SCREEN_WIDTH` |
-|---|---|---|---|---|
-| 640x192, 2 colors | 3 | 80 | 1 | 640 |
-| 320x192, 4 colors | 1 | 80 | 2 | 640 |
-| 640x192, 4 colors | 4 | 160 | 2 | 1280 |
-| 320x192, 16 colors | 2 | 160 | 4 | 1280 |
+| HSCREEN | Pixels | Colors | Bytes a line |
+|---|---|---|---|
+| 1 | 320x192 | 4 | 80 |
+| 2 | 320x192 | 16 | 160 |
+| 3 | 640x192 | 2 | 80 |
+| 4 | 640x192 | 4 | 160 |
 
-- With more than 1 bit a pixel, x is in bits, and the font needs pixels as wide as that, all in
-  one color.
-- Text styles work in bits, so in more than 2 colors bold, italic and outlined text gets wrong ones.
+```c
+pf_init(screen);
+pf_set_graphics(2);
+pf_set_colors(12, 1);               /* text, background */
+pf_set_font(font);
+pf_draw(8, 8, "Hello");
+```
+
 - The program sets the mode and the palette, and maps the screen into the 6809's 64K with the MMU
-  while it draws: 16K for 80 bytes a line, 32K for 160. See `demos/coco/demo3.c`. If BASIC's code
+  while it draws: 16K for 80 bytes a line, 32K for 160. See `demos/coco/demo3.c` and `color3.c`. If BASIC's code
   is mapped out, keep interrupts off.
-- For 200 or 225 lines, call `pf_set_clip` after `pf_init`.
-- There is no version for 40 bytes a line (320 pixels in 2 colors), because the 1986 GIME shows
+- **Memory:** 9.6K for the code and 4.4K for tables and variables, against 3.5K and 2.3K for the basic library. With
+  [only HSCREEN 2](#custom-libraries), the code is 3.7K.
+- `pf_set_colors` takes 2 ms at 1.79 MHz, or 4 with 16 colors. `pf_set_graphics` takes 50 to 64 ms for
+  the color modes, as it makes their tables, so don't switch for every line of text. For the others it takes 0.3 ms.
+- For 200 or 225 lines, call `pf_set_clip` after `pf_set_graphics`.
+- There is no 40 bytes a line (320 pixels in 2 colors), because the 1986 GIME shows
   some of those lines from the wrong address.
 
-Measured in XRoar at double speed (1.79 MHz), in characters a second; half of that without:
+Measured in XRoar at double speed (1.79 MHz), in characters a second; half of that without. With a 9-row font:
 
-| Mode | Rows | 80 bytes a line | 160 bytes a line |
-|---|---|---|---|
-| PF_COPY | 8 | 4,930 | 4,870 |
-| PF_COPY | 9 | 4,560 | 4,500 |
-| PF_COPY | 11 | 3,960 | 3,910 |
-| PF_COPY | 16 | 2,980 | 2,950 |
-| PF_INVERT | 9 | 4,430 | 4,380 |
-| PF_OR, PF_XOR | 9 | 4,170 | 4,080 |
-| PF_ERASE | 9 | 4,060 | 3,990 |
+| HSCREEN | PF_COPY | PF_INVERT | PF_OR | PF_XOR |
+|---|---|---|---|---|
+| 1 | 3,210 | 3,130 | 2,310 | 2,390 |
+| 2 | 2,360 | 2,290 | 1,470 | 1,540 |
+| 3 | 4,540 | 4,420 | 4,160 | 4,160 |
+| 4 | 3,190 | 3,120 | 2,270 | 2,340 |
 
 These have not been run on a real machine either.
 

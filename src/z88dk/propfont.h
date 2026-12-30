@@ -9,30 +9,15 @@
 #define PF_VERSION_MINOR  3
 #define PF_VERSION_PATCH  2
 
-/* The MSX2's SCREEN 5 to 8 */
-#if defined(__MSX__) && (defined(PF_SCREEN5) || defined(PF_SCREEN6) || defined(PF_SCREEN7) || defined(PF_SCREEN8))
-#define PF_BITMAP
-#endif
-
-#ifdef PF_BITMAP
-#define PF_SCREEN  ((void *)0)          /* a page: 0-3, or 0-1 in SCREEN 7 and 8 */
-#elif defined(__MSX__) || defined(__ADAM__)
-#define PF_SCREEN  ((void *)0x0000)     /* the pattern table in VRAM */
+#if defined(__MSX__) || defined(__ADAM__)
+#define PF_SCREEN  ((void *)0x0000)     /* the pattern table in VRAM, or in SCREEN 5 to 8 page 0 */
 #elif defined(__SPECTRUM__)
 #define PF_SCREEN  ((void *)0x4000)     /* or 0xC000, for a 128's second screen */
 #else
 #error "propfont: no support for this target (use zcc +msx, +zx or +coleco -subtype=adam, or sdcc -D__MSX__ or -D__SPECTRUM__)"
 #endif
-#if defined(PF_BITMAP) && (defined(PF_SCREEN6) || defined(PF_SCREEN7))
-#define PF_SCREEN_WIDTH   512
-#else
 #define PF_SCREEN_WIDTH   256
-#endif
-#ifdef PF_BITMAP
-#define PF_SCREEN_HEIGHT  212
-#else
 #define PF_SCREEN_HEIGHT  192
-#endif
 
 #define PF_OR      0  /* set text pixels, keep the background */
 #define PF_COPY    1  /* text and its background box (fastest) */
@@ -54,9 +39,12 @@ void pf_set_clip(unsigned int left, unsigned int top,
 void pf_draw(int x, int y, const char *text) __smallc __z88dk_callee;
 unsigned int pf_text_width(const char *text) __z88dk_fastcall;
 
-#ifdef PF_BITMAP
-/* The colors to draw in: 0-15, 0-3 in SCREEN 6 or 0-255 in SCREEN 8. pf_init makes them
-   15 on 4, 3 on 1 or 255 on 3. */
+#ifdef __MSX__
+/* Only with propfont-msx-all.lib: draw in SCREEN 2, 4, 5, 6, 7 or 8. pf_init sets 2, so call this
+   after it. It clips to that whole screen and sets the BIOS's colors. In SCREEN 5 to 8 the screen
+   for pf_init and pf_set_screen is a page, (void *)0 to 3, or to 1 in 7 and 8. */
+void pf_set_graphics(unsigned char mode) __z88dk_fastcall;
+/* The colors in SCREEN 5 to 8: 0-15, 0-3 in 6 or 0-255 in 8 */
 void pf_set_colors(unsigned char text, unsigned char background) __smallc __z88dk_callee;
 #endif
 
