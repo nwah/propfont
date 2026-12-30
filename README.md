@@ -104,8 +104,10 @@ starts in another, so call `pf_set_graphics` in any case.
 Get a font as a `.pf` file, then convert it if your machine needs it:
 
 1. **Get a `.pf` font**, in one of a few ways:
-   - Take one from [`fonts/x11`](fonts/x11/README.md): Helvetica, Times, New Century Schoolbook, Courier,
-     Charter and Symbol from the X Window System, in 8 to 17 pixels
+   - Take one from [`fonts/proportional`](fonts/proportional/README.md): Helvetica, Times, New Century
+     Schoolbook, Charter and Symbol from the X Window System, in 8 to 17 pixels
+   - Take a fixed-width one from [`fonts/mono`](fonts/mono/README.md): Cherry, Departure Mono,
+     and Courier from the X Window System
    - Use the [web-based conversion tool](https://noahburney.xyz/propfont/)
    - `tools/macfont.py` extracts them from classic Mac bitmap font files. [See details](tools/README.md)
    - `tools/fixed2pf.py` makes them from fixed-width 8-bit fonts (ZX Spectrum, Atari, C64, CoCo, MSX,
@@ -475,9 +477,10 @@ Nothing is drawn by measuring, and the clip rectangle doesn't matter.
 void pf_set_fixed(unsigned char fixed);
 ```
 
-`pf_set_fixed(1)` says that all glyphs of the font have the same width. Then `pf_text_width`
-multiplies the text's length by the width of the space, and [wrapping](#text-wrapping) counts
-characters, without looking each one up. `pf_set_fixed(0)`, as after `pf_init`, is for all other fonts.
+`pf_set_fixed(1)` says that all glyphs of the font have the same width, as in Cherry or
+Departure Mono, but [not in every Courier](fonts/mono/README.md#courier). Then `pf_text_width` multiplies
+the text's length by the width of the space, and [wrapping](#text-wrapping) counts characters, without
+looking each one up. `pf_set_fixed(0)`, as after `pf_init`, is for all other fonts.
 
 - It changes nothing about drawing: characters are as wide as the font says.
 - It stays when you change the font, so call it again with 0 for a proportional one.
@@ -1356,4 +1359,5 @@ These have not been run on a real machine either.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The fonts in `fonts/x11` have [their own licenses](fonts/x11/README.md#licenses).
+MIT. See [LICENSE](LICENSE). The fonts have their own licenses: see
+[`fonts/proportional`](fonts/proportional/README.md#licenses) and [`fonts/mono`](fonts/mono/README.md#licenses).

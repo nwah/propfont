@@ -204,8 +204,8 @@ only has the sizes that are in the file.
 Converts printable ASCII from BDF bitmap fonts to `NAME.pf`. The pixels and spacing are the font's own.
 A character that isn't in the font gets a warning.
 
-`x11fonts.sh` uses it to make the fonts in [`fonts/x11`](../fonts/x11/README.md) from the X Window
-System's packages.
+`x11fonts.sh` uses it to make the fonts in [`fonts/proportional`](../fonts/proportional/README.md) and
+Courier in [`fonts/mono`](../fonts/mono/README.md) from the X Window System's packages.
 
 ## pf7.py and pfcol.py
 
