@@ -1,6 +1,7 @@
 * cmoc bindings, see propfont.h. Arguments are on the stack, bytes as words.
 
         INCLUDE "propfont.inc"
+        INCLUDE "modes.inc"
 
 _pf_init        EXPORT
 _pf_set_screen  EXPORT
@@ -10,6 +11,10 @@ _pf_set_mode    EXPORT
 _pf_set_clip    EXPORT
 _pf_draw        EXPORT
 _pf_text_width  EXPORT
+        IFDEF PF_MULTI
+_pf_set_graphics EXPORT
+_pf_set_colors  EXPORT
+        ENDC
 
         SECTION code
 _pf_init
@@ -27,6 +32,20 @@ _pf_set_font
 _pf_set_mode
         ldb     3,s
         jmp     >pf_set_mode
+        IFDEF PF_MULTI
+_pf_set_graphics
+        ldb     3,s
+        jmp     >pf_set_graphics
+_pf_set_colors
+        lda     3,s
+        ldb     #16
+        mul
+        lda     5,s
+        anda    #15
+        pshs    a
+        orb     ,s+
+        jmp     >pf_set_colors
+        ENDC
 _pf_set_clip
         ldd     2,s
         std     >pf_clip_l

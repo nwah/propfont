@@ -1,5 +1,7 @@
 * propfont core for the 6809 and the CoCo's PMODE 4 screen: 32 bytes a line, 8 pixels in
-* a byte, the leftmost in bit 7. With -DPF_COCO3=80 or 160, that many bytes a line. Self-modifying: must run from RAM. Not reentrant.
+* a byte, the leftmost in bit 7. Self-modifying: must run from RAM. Not reentrant.
+* Assembled with -DPF_ALL, it also draws in the CoCo 3's modes, chosen at run time by
+* pf_set_graphics: see modes.inc.
 *
 * Text is drawn a string at a time. cur[] holds the unfinished screen byte of each row;
 * a byte goes to the screen once, when it is full. To complete it, a glyph byte is
@@ -19,13 +21,8 @@ PF_CORE equ     1
 PF_TABLES equ   2               ; K of shift tables, rounded up: 2 or 0
         ENDC
 
-        IFDEF PF_COCO3
-STRIDE  equ PF_COCO3
-COL0    equ -64                 ; columns are counted from here, as 160 are too many for a
-                                ; signed byte. Text can start up to 32 left of the screen
-        ELSE
-STRIDE  equ 32
-        ENDC
+        INCLUDE "modes.inc"
+STRIDE  set     32
 BIAS    equ 128                 ; makes the offsets of the first rows fit in 8 bits: 0-7 of 32
 
 * The direct page. The 7 pages after it are the tables: page n has byte >> n, at
@@ -50,12 +47,14 @@ rows    equ 51                  ; visible ones
 top     equ 52                  ; the first of them
 piece   equ 53                  ; next piece of a wide glyph
 left    equ 54
+* modes.inc has 55-63
 * The optional pf_style.asm uses the rest of this page, from 64
         IFNE    PF_TABLES
-WORK    equ 8*256
+CPAGE   equ 8                   ; the page of the color tables, if any
         ELSE
-WORK    equ 256
+CPAGE   equ 1
         ENDC
+WORK    equ (CPAGE+CPAGES)*256
 
 pf_init         EXPORT
 pf_set_screen   EXPORT
@@ -65,6 +64,10 @@ pf_set_mode     EXPORT
 pf_set_clip     EXPORT
 pf_draw         EXPORT
 pf_text_width   EXPORT
+        IFDEF PF_MULTI
+pf_set_graphics EXPORT
+pf_set_colors   EXPORT
+        ENDC
 pf_clip_l       EXPORT
 pf_clip_r       EXPORT
 pf_clip_t       EXPORT
@@ -131,6 +134,12 @@ in_more lda     -256,u
         ENDC
 
         clr     >count+1        ; no font
+        IFDEF PF_MULTI
+        ldb     #PF_COPY
+        stb     >mode
+        ldb     #PF_START
+        jsr     >pf_set_graphics
+        ELSE
         ldd     #0
         std     >pf_clip_l
         sta     >pf_clip_t
@@ -141,13 +150,14 @@ in_more lda     -256,u
         bsr     pf_set_clip
         ldb     #PF_COPY
         bsr     pf_set_mode
+        ENDC
         puls    u,dp,pc
 
 pf_set_screen
         stx     >screen
         rts
 
-pf_line lda     #STRIDE
+pf_line lda     #STRIDE         ; the operand is set by pf_set_graphics
         mul
         addd    >screen
         rts
@@ -161,7 +171,7 @@ pf_set_clip
         rts
 sc_ok   ldd     >pf_clip_r
         subd    #1
-        IFDEF PF_COCO3
+        IFDEF PF_MULTI
         pshs    b
         bsr     column
         stb     >rcol
@@ -179,17 +189,46 @@ sc_ok   ldd     >pf_clip_r
         stb     >rmask
         rts
 
-        IFDEF PF_COCO3
-column  lsra                    ; D = x -> B = its column, from COL0
+        IFDEF PF_MULTI
+column  lsra                    ; D = x -> B = its column
         rorb
         lsra
         rorb
         lsra
         rorb
-        addb    #COL0
         rts
         ENDC
 
+        IFDEF PF_MULTI
+pf_set_mode
+        stb     >mode
+        lda     >rowsize        ; its routines, of 16 rows
+        mul
+        addd    >group          ; after the others
+        std     >modeofs
+        IFDEF MONO
+        ldb     >mode
+        ldx     #ops
+        abx
+        abx
+        abx
+        ldd     ,x
+        std     >ma_op
+        lda     2,x
+        sta     >ma_op+2
+        ENDC
+        IFDEF COLOR
+        ldb     >mode
+        ldx     #color_ops
+        abx
+        abx
+        ldd     ,x
+        std     >mc_op+1
+        jmp     >set_tint
+        ELSE
+        rts
+        ENDC
+        ELSE
 pf_set_mode
         pshs    b
         lda     #64             ; two routines of 16 rows a mode
@@ -206,6 +245,7 @@ pf_set_mode
         lda     2,x
         sta     >ma_op+2
         rts
+        ENDC
 
 pf_set_font
         pshs    u
@@ -332,7 +372,7 @@ dr_start
         bge     dr_edge
         ldd     >pf_clip_l
 dr_edge
-        IFDEF PF_COCO3
+        IFDEF PF_MULTI
         pshs    b
         jsr     >column
         stb     <lcol
@@ -362,18 +402,39 @@ dr_edge
         std     >toout+1
         ldd     96,x
         std     >toout0+1
+        IFDEF COLOR
+        lda     >cbytes
+        cmpa    #1
+        beq     dr_mono
+        ldd     96,x
+        std     >cc_zero+1
+        ldd     64,x
+        std     >cc_cross+1
+        ldd     >modeofs
+        leax    d,x
+        ldd     ,x
+        std     >fl_one+1
+        std     >fl_two+1
+        ldd     #cc_cross
+        std     >tocr+1
+        ldd     #cc_zero
+        std     >tocr0+1
+        bra     dr_jumps
+dr_mono equ     *
+        ENDC
         ldd     >modeofs
         leax    d,x
         ldd     ,x
         std     >tocr+1
         ldd     32,x
         std     >tocr0+1
+dr_jumps
         ldd     #advance
         std     >crossed+3
 
         ldb     <ypos+1         ; Y = its screen byte
         addb    <top
-        lda     #STRIDE
+dr_line lda     #STRIDE         ; as in pf_line
         mul
         addd    >screen
         addd    #BIAS
@@ -388,10 +449,22 @@ dr_edge
         rorb
         asra
         rorb
-        IFDEF PF_COCO3
-        leay    d,y
-        addb    #COL0
+        IFDEF PF_MULTI
         stb     <col
+        IFDEF COLOR
+        pshs    a
+        lda     >cbytes         ; 1, 2 or 4
+        cmpa    #2
+        puls    a
+        blo     dr_one
+        beq     dr_two
+        aslb
+        rola
+dr_two  aslb
+        rola
+dr_one  equ     *
+        ENDC
+        leay    d,y
         ELSE
         stb     <col
         leay    b,y
@@ -493,7 +566,7 @@ tocr    jmp     >0
 cr_zero dec     <run
         bmi     toout0
 tocr0   jmp     >0
-crossed leay    1,y             ; 2 bytes
+crossed leay    1,y             ; 2 bytes. The second is 32 + bytes a column
         jmp     >advance        ; or wide_on
 
 * ---- a whole byte of pixels with more to its right: A = 128 + shift + extra piece.
@@ -527,19 +600,8 @@ ed_draw lda     <page
         ble     ed_none
         ldb     >rcol           ; those up to rcol need no mask
         subb    <col
-        IFDEF PF_COCO3
-        IFGT STRIDE-128
-        cmpb    #127            ; run is signed. If there are more, look again after these
-        bls     ed_run
-        ldb     #127
-ed_run  equ     *
-        ENDC
-        stb     <run
-        addb    <col
-        ELSE
         stb     <run
         ldb     >rcol
-        ENDC
         stb     <col
         bra     crossed
 ed_none clr     <run
@@ -558,6 +620,10 @@ ma_right
         andb    >rmask
 ma_set  stb     <mask
         beq     ma_none
+        IFDEF PF_MULTI
+ma_kind jmp     >0
+ma_mono equ     *
+        ENDC
         lda     <rows
         sta     <left
         pshs    y
@@ -570,7 +636,11 @@ ma_op   nop                     ; 3 bytes, set by pf_set_mode
         andb    <mask
         eorb    ,y
         stb     ,y
+        IFDEF PF_MULTI
+ma_line leay    >STRIDE,y       ; a word
+        ELSE
         leay    STRIDE,y
+        ENDC
         dec     <left
         bne     ma_row
         puls    y,pc
@@ -681,27 +751,42 @@ UNROLL  MACRO
         rts
         UNROLL  oz_,CROSS0,TO_OUT
         rts
-        UNROLL  or_,CROSS,TO_OR
+* The modes' routines for a full byte, for lines of STRIDE bytes. {1} starts their labels
+DIRECT  MACRO
+        UNROLL  {1}or_,CROSS,TO_OR
         jmp     >crossed
-        UNROLL  rz_,CROSS0,TO_OR
+        UNROLL  {1}rz_,CROSS0,TO_OR
         jmp     >crossed
-        UNROLL  co_,CROSS,TO_COPY
+        UNROLL  {1}co_,CROSS,TO_COPY
         jmp     >crossed
-        UNROLL  cz_,CROSS0,TO_COPY
+        UNROLL  {1}cz_,CROSS0,TO_COPY
         jmp     >crossed
-        UNROLL  nv_,CROSS,TO_INV
+        UNROLL  {1}nv_,CROSS,TO_INV
         jmp     >crossed
-        UNROLL  nz_,CROSS0,TO_INV
+        UNROLL  {1}nz_,CROSS0,TO_INV
         jmp     >crossed
-        UNROLL  xo_,CROSS,TO_XOR
+        UNROLL  {1}xo_,CROSS,TO_XOR
         jmp     >crossed
-        UNROLL  xz_,CROSS0,TO_XOR
+        UNROLL  {1}xz_,CROSS0,TO_XOR
         jmp     >crossed
-        UNROLL  er_,CROSS,TO_ERA
+        UNROLL  {1}er_,CROSS,TO_ERA
         jmp     >crossed
-        UNROLL  ez_,CROSS0,TO_ERA
+        UNROLL  {1}ez_,CROSS0,TO_ERA
         jmp     >crossed
+        ENDM
+
+        IFDEF LINES32
+        DIRECT  a
+        ENDC
+        IFDEF LINES80
+STRIDE  set     80
+        DIRECT  b
+        ENDC
         ENDSECTION
+
+        IFDEF PF_MULTI
+        INCLUDE "graphics.inc"
+        ENDC
 
         SECTION rodata
 ENTRY   MACRO
@@ -713,16 +798,33 @@ entries                         ; where to start for 1-16 rows
         ENTRY   iz_
         ENTRY   ou_
         ENTRY   oz_
-        ENTRY   or_             ; in PF_* order from here
-        ENTRY   rz_
-        ENTRY   co_
-        ENTRY   cz_
-        ENTRY   nv_
-        ENTRY   nz_
-        ENTRY   xo_
-        ENTRY   xz_
-        ENTRY   er_
-        ENTRY   ez_
+DIRECTS MACRO                   ; in PF_* order
+        ENTRY   {1}or_
+        ENTRY   {1}rz_
+        ENTRY   {1}co_
+        ENTRY   {1}cz_
+        ENTRY   {1}nv_
+        ENTRY   {1}nz_
+        ENTRY   {1}xo_
+        ENTRY   {1}xz_
+        ENTRY   {1}er_
+        ENTRY   {1}ez_
+        ENDM
+        IFDEF LINES32
+        DIRECTS a
+        ENDC
+        IFDEF LINES80
+entries_b
+        DIRECTS b
+        ENDC
+        IFDEF COLOR80
+entries_c
+        COLORS  c
+        ENDC
+        IFDEF COLOR160
+entries_d
+        COLORS  d
+        ENDC
 
 ops     fcb     $EA,$A4,$12     ; orb ,y        what masked does in each mode
         fcb     $12,$12,$12

@@ -1,4 +1,5 @@
-; propfont: fast proportional text for GRAPHICS 8 (ANTIC F) on the Atari 8-bit
+; propfont: fast proportional text for GRAPHICS 8 (ANTIC F) on the Atari 8-bit, and optionally its
+; other bitmap modes
 ; (Mad-Assembler version)
 ;
 ;       icl 'propfont.asm'      ; at any address, but in RAM: it modifies itself
@@ -14,12 +15,19 @@
 ;                               ; are right after each file's code
 ;       PF_TABLES               ; K of shift tables: 4 if not defined. 2 is about 9% slower and
 ;                               ; 0, no tables, 25-55%
+;       PF_ALL                  ; to draw in GRAPHICS 6, 7, 8, 14 and 15, see pf_set_graphics. This
+;                               ; takes 3 more bytes of zero page and 1043 more at PF_BSS
+;       PF_GR8, PF_GR15         ; one part of that: GRAPHICS 6, 8 and 14, or 7 and 15 in color
 ;
 ; Every routine destroys A, X and Y. Set the zero-page parameters, then JSR. Not reentrant.
 ;
 ;       pf_init                 ; pf_ptr = screen. Builds tables.
 ;       pf_set_screen           ; pf_ptr = screen; keeps the tables
 ;       pf_set_stride           ; A = bytes per line (max 48); pf_init sets 40
+;       pf_set_graphics         ; A = 6, 7, 8, 14 or 15, the mode's GRAPHICS number: call it after
+;                               ; pf_init, which sets 8. Clips to its whole screen
+;       pf_set_colors           ; in 7 and 15, A = the text's color * 16 + the background's. pf_init
+;                               ; sets $10
 ;       pf_line                 ; A = line, from 0 -> A/X = its address
 ;       pf_set_font             ; pf_ptr = font
 ;       pf_set_mode             ; A = PF_*
@@ -56,6 +64,17 @@ PF_TABLES = 4
         .endif
         ert PF_TABLES<>4&&PF_TABLES<>2&&PF_TABLES<>0
 
+        .if .def PF_ALL || .def PF_GR15
+PF_COLOR = 1                    ; 2 bits a pixel: GRAPHICS 15 and 7
+        .else
+PF_COLOR = 0
+        .endif
+        .if .def PF_ALL || .def PF_GR8 || PF_COLOR=0
+PF_MONO = 1                     ; 1 bit: GRAPHICS 8, 14 and 6
+        .else
+PF_MONO = 0
+        .endif
+
 pf_ptr = PF_ZP
 pf_str = PF_ZP+2
 pf_x   = PF_ZP+4
@@ -71,6 +90,13 @@ pf_y   = PF_ZP+6
 
         .local pf
 
+        .macro COLUMN_OFFSET    ; Y = col -> its offset from dst
+        .if PF_COLOR            ; 2 bytes a column
+        tya
+        asl @                   ; or NOP
+        tay
+        .endif
+        .endm
         .macro SET_SHIFT        ; A = shift -> now or rotate, and later. Keeps X
         .if PF_TABLES=4
         clc
@@ -113,13 +139,27 @@ sidx    = rcol+1
 keep    = sidx+1
 piece   = keep+1                ; next piece of a wide glyph
 tmp     = piece+1               ; a word
+        .if PF_COLOR
+tint    = tmp+2                 ; PF_OR, PF_ERASE: the color. PF_XOR: the bits not to flip
+edge0   = tint+1                ; keep0 and keep1 of the pixels to put back
+edge1   = edge0+1
+        ert edge1+1>$100        ; PF_ZP is too high
+        .else
         ert tmp+2>$100          ; PF_ZP is too high
+        .endif
 
 ; ---------------------------------------------------------------- setup
 
         .def :pf_init = *
         jsr pf_set_screen
         jsr build_tables
+        .if PF_COLOR
+        .if PF_MONO
+        lda #0
+        jsr set_bits
+        .endif
+        jsr color_setup
+        .endif
         lda #40
         sta stride
 
@@ -130,9 +170,15 @@ tmp     = piece+1               ; a word
         sta pf_clip_l
         sta pf_clip_l+1
         sta pf_clip_t
+        .if PF_MONO
         lda #<PF_SCREEN_WIDTH
         sta pf_clip_r
         lda #>PF_SCREEN_WIDTH
+        .else
+        lda #160
+        sta pf_clip_r
+        lda #0
+        .endif
         sta pf_clip_r+1
         lda #PF_SCREEN_HEIGHT
         sta pf_clip_b
@@ -263,9 +309,25 @@ sf_patch
         ldx height
         ENTRY toinside, inlo, inhi
         ENTRY tocross, crlo, crhi
+        .if PF_COLOR && PF_MONO
+        lda bits
+        beq sm_first
+        txa                     ; the second half of the tables
+        clc
+        adc #ROWS
+        tax
+sm_first
+        .endif
         ENTRY tosave, svlo, svhi
         ENTRY torest, rslo, rshi
         lda mode
+        .if PF_COLOR && PF_MONO
+        ldx bits
+        beq sm_mode
+        clc
+        adc #5
+sm_mode
+        .endif
         asl @                   ; 16 rows a mode
         asl @
         asl @
@@ -277,7 +339,11 @@ sf_patch
         ENTRY towide, fllo, flhi
         ENTRY toedge, fllo, flhi
         ENTRY toplain, fllo, flhi
+        .if PF_COLOR
+        jmp set_tint
+        .else
         rts
+        .endif
 
 ; ---------------------------------------------------------------- measure
 
@@ -465,6 +531,7 @@ full    ldy col
         bcc edge
         cpy rcol
         bcs edge
+double0 COLUMN_OFFSET
 toflush jsr $FFFF
 flushed inc col
         lda rcol
@@ -511,6 +578,7 @@ wide_full
         bcc wf_edge
         cpy rcol
         bcs wf_edge
+double1 COLUMN_OFFSET
 towide = *
         jsr $FFFF
 wf_done inc col
@@ -540,6 +608,10 @@ m_right and rmask
 m_mask  eor #$FF
         beq m_plain
         sta keep
+        .if PF_COLOR
+        jsr set_edges
+        .endif
+double2 COLUMN_OFFSET
 tosave = *
         jsr $FFFF
 toedge = *
@@ -547,6 +619,7 @@ toedge = *
 torest = *
         jmp $FFFF
 m_plain
+double3 COLUMN_OFFSET
 toplain = *
         jmp $FFFF
 m_none  rts
@@ -749,6 +822,174 @@ column  pha
         ora tmp
         rts
 
+        .if PF_COLOR
+; ---------------------------------------------------------------- colors
+
+; 2 bits a pixel, so the 8 pixels of a column are 2 bytes. Tables turn them into two colors as
+; they are drawn:
+;   ink0, ink1    the left and right byte in the text's and the background's color
+;   keep0, keep1  the bits that stay when only the text's pixels are drawn
+
+; Build the tables that don't depend on the colors, and start with color 1 on 0
+color_setup
+        ldy #0
+cs_byte tya
+        and #$0F
+        tax
+        lda expand,x
+        eor #$FF
+        sta keep1,y
+        tya
+        lsr @
+        lsr @
+        lsr @
+        lsr @
+        tax
+        lda expand,x
+        eor #$FF
+        sta keep0,y
+        iny
+        bne cs_byte
+        lda #$10
+
+        .def :pf_set_colors = *
+        pha
+        and #3
+        tax
+        lda fourfold,x
+        sta paper
+        pla
+        lsr @
+        lsr @
+        lsr @
+        lsr @
+        and #3
+        tax
+        lda fourfold,x
+        sta text
+        eor paper
+        sta tmp
+        ldy #15                 ; 4 pixels
+sc_four lda expand,y
+        and tmp
+        eor paper
+        ldx sixteen,y
+        :16 sta ink0+#,x
+        sty tmp+1
+        ldx tmp+1
+        :16 sta ink1+16*#,x
+        dey
+        bpl sc_four
+        ; go on to set_tint
+set_tint                        ; for the mode
+        lda text
+        ldx mode
+        beq st_set              ; PF_OR
+        cpx #PF_XOR
+        bne st_paper
+        eor paper
+        eor #$FF
+        jmp st_set
+st_paper
+        lda paper
+st_set  sta tint
+        rts
+
+set_edges                       ; keep = pixels to put back. Keeps Y
+        ldx keep
+        lda keep0,x
+        sta edge0
+        lda keep1,x
+        sta edge1
+        rts
+
+expand  .byte $00,$03,$0C,$0F,$30,$33,$3C,$3F,$C0,$C3,$CC,$CF,$F0,$F3,$FC,$FF ; each bit twice
+sixteen :16 .byte #*16
+fourfold
+        .byte $00,$55,$AA,$FF
+        .endif
+
+        .if .def PF_ALL || .def PF_GR8 || .def PF_GR15
+; ---------------------------------------------------------------- graphics modes
+
+; Also with 16 or 32 added: the mode's line length, and all of it to draw in
+        .def :pf_set_graphics = *
+        and #15
+        ldx #MODES-1
+sg_find cmp numbers,x
+        beq sg_set
+        dex
+        bpl sg_find
+        rts                     ; not one of them
+sg_set  lda strides,x
+        sta stride
+        lda #0
+        sta pf_clip_l
+        sta pf_clip_l+1
+        sta pf_clip_t
+        sta pf_clip_r+1
+        lda heights,x
+        sta pf_clip_b
+        lda widths,x
+        sta pf_clip_r
+        cmp #<320
+        bne sg_160
+        inc pf_clip_r+1
+sg_160
+        .if PF_COLOR && PF_MONO
+        lda colored,x
+        jsr set_bits
+        .endif
+        jsr pf_set_clip
+        lda mode
+        jmp pf_set_mode
+
+numbers                         ; GRAPHICS
+        .if PF_MONO
+        .byte 6,8,14
+        .endif
+        .if PF_COLOR
+        .byte 7,15
+        .endif
+MODES   = *-numbers
+strides
+        .if PF_MONO
+        .byte 20,40,20
+        .endif
+        .if PF_COLOR
+        .byte 40,40
+        .endif
+heights
+        .if PF_MONO
+        .byte 96,192,192
+        .endif
+        .if PF_COLOR
+        .byte 96,192
+        .endif
+widths
+        .if PF_MONO
+        .byte 160,<320,160
+        .endif
+        .if PF_COLOR
+        .byte 160,160
+        .endif
+        .if PF_COLOR && PF_MONO
+colored .byte 0,0,0,1,1
+
+set_bits                        ; A = 1 for 2 bits a pixel, 0 for 1. Keeps X
+        sta bits
+        tay
+        lda doubling,y
+        sta double0+1
+        sta double1+1
+        sta double2+1
+        sta double3+1
+        rts
+doubling
+        .byte $EA,$0A           ; NOP, ASL @
+        .endif
+        .endif
+
 ; ---------------------------------------------------------------- unrolled rows
 
 ; :1 counts from 0, for row 15, up to 15, for row 0. (A repeated macro must get a plain #:
@@ -788,6 +1029,85 @@ empty
         .endif
         sta cur+ROWS-1-:1
         .endm
+        .if PF_COLOR
+        .macro ROW2_SAVE
+        lda (dst+2*(ROWS-1-:1)),y
+        sta saved+ROWS-1-:1
+        iny
+        lda (dst+2*(ROWS-1-:1)),y
+        sta saved+ROWS+ROWS-1-:1
+        dey
+        .endm
+        .macro ROW2_RESTORE      ; pixels in keep go back to what they were
+        lda (dst+2*(ROWS-1-:1)),y
+        eor saved+ROWS-1-:1
+        and edge0
+        eor saved+ROWS-1-:1
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda (dst+2*(ROWS-1-:1)),y
+        eor saved+ROWS+ROWS-1-:1
+        and edge1
+        eor saved+ROWS+ROWS-1-:1
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+        .endm
+        .macro ROW2_COPY
+        ldx out+ROWS-1-:1
+        lda ink0,x
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda ink1,x
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+        .endm
+        .macro ROW2_INVERT
+        lda out+ROWS-1-:1
+        eor #$FF
+        tax
+        lda ink0,x
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda ink1,x
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+        .endm
+        .macro ROW2_OR           ; PF_ERASE too, in the other color
+        ldx out+ROWS-1-:1
+        beq none
+        lda (dst+2*(ROWS-1-:1)),y
+        eor tint
+        and keep0,x
+        eor tint
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda (dst+2*(ROWS-1-:1)),y
+        eor tint
+        and keep1,x
+        eor tint
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+none
+        .endm
+        .macro ROW2_XOR
+        ldx out+ROWS-1-:1
+        beq none
+        lda keep0,x
+        ora tint
+        eor #$FF
+        eor (dst+2*(ROWS-1-:1)),y
+        sta (dst+2*(ROWS-1-:1)),y
+        iny
+        lda keep1,x
+        ora tint
+        eor #$FF
+        eor (dst+2*(ROWS-1-:1)),y
+        sta (dst+2*(ROWS-1-:1)),y
+        dey
+none
+        .endm
+        .endif
+        .if PF_MONO
         .macro ROW_SAVE
         lda (dst+2*(ROWS-1-:1)),y
         sta saved+ROWS-1-:1
@@ -824,6 +1144,7 @@ empty
         and (dst+2*(ROWS-1-:1)),y
         sta (dst+2*(ROWS-1-:1)),y
         .endm
+        .endif
 
         .if PF_TABLES=4         ; bytes a row
 S_INSIDE  = 9
@@ -837,6 +1158,15 @@ S_CROSS   = 17
 S_INSIDE  = 12
 S_CROSS   = 20
         .endif
+        .if PF_COLOR
+S2_SAVE    = 12
+S2_RESTORE = 26
+S2_OR      = 28
+S2_COPY    = 14
+S2_INVERT  = 17
+S2_XOR     = 28
+        .endif
+        .if PF_MONO
 S_SAVE    = 5
 S_RESTORE = 11
 S_OR      = 6
@@ -844,6 +1174,7 @@ S_COPY    = 4
 S_INVERT  = 6
 S_XOR     = 6
 S_ERASE   = 8
+        .endif
 
 inside  :ROWS ROW_INSIDE #
         ert *-inside<>ROWS*S_INSIDE
@@ -851,6 +1182,7 @@ inside  :ROWS ROW_INSIDE #
 cross   :ROWS ROW_CROSS #
         ert *-cross<>ROWS*S_CROSS
 crossed jmp full                ; or wide_full
+        .if PF_MONO
 save    :ROWS ROW_SAVE #
         ert *-save<>ROWS*S_SAVE
         rts
@@ -872,6 +1204,27 @@ f_xor   :ROWS ROW_XOR #
 f_era   :ROWS ROW_ERASE #
         ert *-f_era<>ROWS*S_ERASE
         rts
+        .endif
+        .if PF_COLOR
+save2   :ROWS ROW2_SAVE #
+        ert *-save2<>ROWS*S2_SAVE
+        rts
+rest2   :ROWS ROW2_RESTORE #
+        ert *-rest2<>ROWS*S2_RESTORE
+        rts
+f_or2   :ROWS ROW2_OR #
+        ert *-f_or2<>ROWS*S2_OR
+        rts
+f_copy2 :ROWS ROW2_COPY #
+        ert *-f_copy2<>ROWS*S2_COPY
+        rts
+f_inv2  :ROWS ROW2_INVERT #
+        ert *-f_inv2<>ROWS*S2_INVERT
+        rts
+f_xor2  :ROWS ROW2_XOR #
+        ert *-f_xor2<>ROWS*S2_XOR
+        rts
+        .endif
 
         .if PF_TABLES=0
 turnlo  .byte <turn0,<turn1,<turn2,<turn3,<turn4,<turn5,<turn6,<turn7
@@ -886,20 +1239,65 @@ inlo    :ROWS .byte <[inside+[ROWS-1-#]*S_INSIDE]
 inhi    :ROWS .byte >[inside+[ROWS-1-#]*S_INSIDE]
 crlo    :ROWS .byte <[cross+[ROWS-1-#]*S_CROSS]
 crhi    :ROWS .byte >[cross+[ROWS-1-#]*S_CROSS]
-svlo    :ROWS .byte <[save+[ROWS-1-#]*S_SAVE]
-svhi    :ROWS .byte >[save+[ROWS-1-#]*S_SAVE]
-rslo    :ROWS .byte <[rest+[ROWS-1-#]*S_RESTORE]
-rshi    :ROWS .byte >[rest+[ROWS-1-#]*S_RESTORE]
-fllo    :ROWS .byte <[f_or+[ROWS-1-#]*S_OR] ; in PF_* order
+; Those of the modes with 1 bit a pixel, then those with 2
+svlo
+        .if PF_MONO
+        :ROWS .byte <[save+[ROWS-1-#]*S_SAVE]
+        .endif
+        .if PF_COLOR
+        :ROWS .byte <[save2+[ROWS-1-#]*S2_SAVE]
+        .endif
+svhi
+        .if PF_MONO
+        :ROWS .byte >[save+[ROWS-1-#]*S_SAVE]
+        .endif
+        .if PF_COLOR
+        :ROWS .byte >[save2+[ROWS-1-#]*S2_SAVE]
+        .endif
+rslo
+        .if PF_MONO
+        :ROWS .byte <[rest+[ROWS-1-#]*S_RESTORE]
+        .endif
+        .if PF_COLOR
+        :ROWS .byte <[rest2+[ROWS-1-#]*S2_RESTORE]
+        .endif
+rshi
+        .if PF_MONO
+        :ROWS .byte >[rest+[ROWS-1-#]*S_RESTORE]
+        .endif
+        .if PF_COLOR
+        :ROWS .byte >[rest2+[ROWS-1-#]*S2_RESTORE]
+        .endif
+fllo                            ; in PF_* order
+        .if PF_MONO
+        :ROWS .byte <[f_or+[ROWS-1-#]*S_OR]
         :ROWS .byte <[f_copy+[ROWS-1-#]*S_COPY]
         :ROWS .byte <[f_inv+[ROWS-1-#]*S_INVERT]
         :ROWS .byte <[f_xor+[ROWS-1-#]*S_XOR]
         :ROWS .byte <[f_era+[ROWS-1-#]*S_ERASE]
-flhi    :ROWS .byte >[f_or+[ROWS-1-#]*S_OR]
+        .endif
+        .if PF_COLOR
+        :ROWS .byte <[f_or2+[ROWS-1-#]*S2_OR]
+        :ROWS .byte <[f_copy2+[ROWS-1-#]*S2_COPY]
+        :ROWS .byte <[f_inv2+[ROWS-1-#]*S2_INVERT]
+        :ROWS .byte <[f_xor2+[ROWS-1-#]*S2_XOR]
+        :ROWS .byte <[f_or2+[ROWS-1-#]*S2_OR]
+        .endif
+flhi
+        .if PF_MONO
+        :ROWS .byte >[f_or+[ROWS-1-#]*S_OR]
         :ROWS .byte >[f_copy+[ROWS-1-#]*S_COPY]
         :ROWS .byte >[f_inv+[ROWS-1-#]*S_INVERT]
         :ROWS .byte >[f_xor+[ROWS-1-#]*S_XOR]
         :ROWS .byte >[f_era+[ROWS-1-#]*S_ERASE]
+        .endif
+        .if PF_COLOR
+        :ROWS .byte >[f_or2+[ROWS-1-#]*S2_OR]
+        :ROWS .byte >[f_copy2+[ROWS-1-#]*S2_COPY]
+        :ROWS .byte >[f_inv2+[ROWS-1-#]*S2_INVERT]
+        :ROWS .byte >[f_xor2+[ROWS-1-#]*S2_XOR]
+        :ROWS .byte >[f_or2+[ROWS-1-#]*S2_OR]
+        .endif
 
 ; ---------------------------------------------------------------- variables
 
@@ -924,6 +1322,9 @@ height  .ds 1
 first   .ds 1
 count   .ds 1
 mode    .ds 1
+        .if PF_COLOR && PF_MONO
+bits    .ds 1                   ; 0, or 1 in the modes with 2 bits a pixel
+        .endif
 lmask   .ds 1
 rmask   .ds 1
 emask   .ds 1
@@ -931,7 +1332,17 @@ rclip   .ds 1                   ; last column of the clip rectangle
 yy      .ds 2
 pieces  .ds 1                   ; glyph columns in the font: count + extra pieces
 stride  .ds 1
+        .if PF_COLOR
+saved   .ds 2*ROWS
+ink0    .ds 256
+ink1    .ds 256
+keep0   .ds 256
+keep1   .ds 256
+text    .ds 1                   ; colors, four times
+paper   .ds 1
+        .else
 saved   .ds ROWS
+        .endif
 scratch .ds 48                  ; clipped rows are drawn here: the longest line in bytes
         .ifdef PF_BSS
         .def :?pf_bss = *       ; the other files' variables go on from here

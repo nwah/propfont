@@ -20,6 +20,18 @@ ROWS = PF_MAX_HEIGHT
 PF_TABLES = 4                   ; K of shift tables: 4, 2 or 0. See pixels8.inc
 .endif
 
+; The Atari's graphics modes: GRAPHICS 8 without any of these
+.if .defined(PF_ALL) .or .defined(PF_GR15)
+COLOR = 1                       ; 2 bits a pixel: GRAPHICS 15 and 7
+.else
+COLOR = 0
+.endif
+.if .defined(PF_ALL) .or .defined(PF_GR8) .or .not COLOR
+MONO = 1                        ; 1 bit: GRAPHICS 8, 14 and 6
+.else
+MONO = 0
+.endif
+
 .zeropage
 pf_ptr: .res 2
 pf_str: .res 2
@@ -77,7 +89,14 @@ emask:  .res 1
 rclip:  .res 1                 ; last column of the clip rectangle
 yy:     .res 2
 pieces: .res 1                 ; glyph columns in the font: count + extra pieces
+.if COLOR
+saved:  .res 2*ROWS
+.else
 saved:  .res ROWS
+.endif
+.if COLOR .and MONO
+bits:   .res 1                  ; 0, or 1 in the modes with 2 bits a pixel
+.endif
 scratch: .res SCRATCH           ; clipped rows are drawn here
 .if TABLE_PAGES
 tables: .res TABLE_PAGES*256+255 ; used from the first page boundary
@@ -102,9 +121,15 @@ pf_init:
         sta pf_clip_l
         sta pf_clip_l+1
         sta pf_clip_t
+.if MONO
         lda #<PF_SCREEN_WIDTH
         sta pf_clip_r
         lda #>PF_SCREEN_WIDTH
+.else
+        lda #160
+        sta pf_clip_r
+        lda #0
+.endif
         sta pf_clip_r+1
         lda #PF_SCREEN_HEIGHT
         sta pf_clip_b
@@ -234,9 +259,25 @@ pf_set_mode:
         ldx height
         ENTRY toinside, inlo, inhi
         ENTRY tocross, crlo, crhi
+.if COLOR .and MONO
+        lda bits
+        beq :+
+        txa                     ; the second half of the tables
+        clc
+        adc #ROWS
+        tax
+:
+.endif
         ENTRY tosave, svlo, svhi
         ENTRY torest, rslo, rshi
         lda mode
+.if COLOR .and MONO
+        ldx bits
+        beq :+
+        clc
+        adc #5
+:
+.endif
         asl a                   ; 16 rows a mode
         asl a
         asl a
@@ -248,7 +289,11 @@ pf_set_mode:
         ENTRY towide, fllo, flhi
         ENTRY toedge, fllo, flhi
         ENTRY toplain, fllo, flhi
+.if COLOR
+        jmp set_tint
+.else
         rts
+.endif
 
 ; ---------------------------------------------------------------- measure
 
@@ -530,6 +575,9 @@ m_mask: eor #ALL
         beq m_none
 .endif
         sta keep
+.if COLOR
+        jsr set_edges
+.endif
         COLUMN_OFFSET
 tosave = *
         jsr $FFFF
@@ -622,6 +670,11 @@ empty:
 .endif
         sta cur+(i)
 .endmacro
+.if COLOR
+.include "../atari/color.inc"
+.code
+.endif
+.if MONO
 .macro ROW_SAVE i
         lda (dst+2*(i)),y
         sta saved+(i)
@@ -658,6 +711,7 @@ empty:
         and (dst+2*(i)),y
         sta (dst+2*(i)),y
 .endmacro
+.endif
 
 .macro UNROLL code
         .repeat ROWS, i
@@ -675,6 +729,7 @@ S_CROSS   = 17
 S_INSIDE  = 12
 S_CROSS   = 20
 .endif
+.if MONO
 S_SAVE    = 5
 S_RESTORE = 11
 S_OR      = 6
@@ -682,6 +737,7 @@ S_COPY    = 4
 S_INVERT  = 6
 S_XOR     = 6
 S_ERASE   = 8
+.endif
 
 inside: UNROLL ROW_INSIDE
         .assert * - inside = ROWS*S_INSIDE, error
@@ -690,6 +746,7 @@ cross:  UNROLL ROW_CROSS
         .assert * - cross = ROWS*S_CROSS, error
 crossed:
         jmp full                ; or wide_full
+.if MONO
 save:   UNROLL ROW_SAVE
         .assert * - save = ROWS*S_SAVE, error
         rts
@@ -711,6 +768,27 @@ f_xor:  UNROLL ROW_XOR
 f_era:  UNROLL ROW_ERASE
         .assert * - f_era = ROWS*S_ERASE, error
         rts
+.endif
+.if COLOR
+save2:  UNROLL ROW2_SAVE
+        .assert * - save2 = ROWS*S2_SAVE, error
+        rts
+rest2:  UNROLL ROW2_RESTORE
+        .assert * - rest2 = ROWS*S2_RESTORE, error
+        rts
+f_or2:  UNROLL ROW2_OR
+        .assert * - f_or2 = ROWS*S2_OR, error
+        rts
+f_copy2:UNROLL ROW2_COPY
+        .assert * - f_copy2 = ROWS*S2_COPY, error
+        rts
+f_inv2: UNROLL ROW2_INVERT
+        .assert * - f_inv2 = ROWS*S2_INVERT, error
+        rts
+f_xor2: UNROLL ROW2_XOR
+        .assert * - f_xor2 = ROWS*S2_XOR, error
+        rts
+.endif
 
 .rodata
 .macro LOW base, size           ; address of rows 0-15 in unrolled code
@@ -728,17 +806,62 @@ inlo:   LOW inside, S_INSIDE
 inhi:   HIGH inside, S_INSIDE
 crlo:   LOW cross, S_CROSS
 crhi:   HIGH cross, S_CROSS
-svlo:   LOW save, S_SAVE
-svhi:   HIGH save, S_SAVE
-rslo:   LOW rest, S_RESTORE
-rshi:   HIGH rest, S_RESTORE
-fllo:   LOW f_or, S_OR          ; in PF_* order
+; Those of the modes with 1 bit a pixel, then those with 2
+svlo:
+.if MONO
+        LOW save, S_SAVE
+.endif
+.if COLOR
+        LOW save2, S2_SAVE
+.endif
+svhi:
+.if MONO
+        HIGH save, S_SAVE
+.endif
+.if COLOR
+        HIGH save2, S2_SAVE
+.endif
+rslo:
+.if MONO
+        LOW rest, S_RESTORE
+.endif
+.if COLOR
+        LOW rest2, S2_RESTORE
+.endif
+rshi:
+.if MONO
+        HIGH rest, S_RESTORE
+.endif
+.if COLOR
+        HIGH rest2, S2_RESTORE
+.endif
+fllo:                           ; in PF_* order
+.if MONO
+        LOW f_or, S_OR
         LOW f_copy, S_COPY
         LOW f_inv, S_INVERT
         LOW f_xor, S_XOR
         LOW f_era, S_ERASE
-flhi:   HIGH f_or, S_OR
+.endif
+.if COLOR
+        LOW f_or2, S2_OR
+        LOW f_copy2, S2_COPY
+        LOW f_inv2, S2_INVERT
+        LOW f_xor2, S2_XOR
+        LOW f_or2, S2_OR
+.endif
+flhi:
+.if MONO
+        HIGH f_or, S_OR
         HIGH f_copy, S_COPY
         HIGH f_inv, S_INVERT
         HIGH f_xor, S_XOR
         HIGH f_era, S_ERASE
+.endif
+.if COLOR
+        HIGH f_or2, S2_OR
+        HIGH f_copy2, S2_COPY
+        HIGH f_inv2, S2_INVERT
+        HIGH f_xor2, S2_XOR
+        HIGH f_or2, S2_OR
+.endif

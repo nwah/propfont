@@ -1,4 +1,4 @@
-; The MSX2's SCREEN 5, 6 and 7, for ../z88dk/propfont.asm:
+; The MSX2's SCREEN 5, 6 and 7, for pf_screen5.asm to pf_screen7.asm:
 ;   5   256x212, 4 bits a pixel    128 bytes a line, 4 in a row of a strip
 ;   6   512x212, 2 bits            128               2
 ;   7   512x212, 4 bits            256               4
@@ -13,7 +13,7 @@
     defc DIRECT_FROM  = 0
     defc DIRECT_MODES = 5
     defc INK   = PF_WORK/256+TABLE_PAGES+4
-IFDEF PF_SCREEN6
+IF SCREEN == 6
     defc BYTES = 2                  ; in a row of a strip
 ELSE
     defc BYTES = 4
@@ -21,7 +21,7 @@ ENDIF
     defc MASK  = INK+BYTES
 
 MACRO NEXT_LINE                     ; destroys A
-IFDEF PF_SCREEN7
+IF SCREEN == 7
     inc d
 ELSE
     ld a,e
@@ -51,24 +51,6 @@ MACRO SET_ADDRESS                   ; DE = address, with bit 14 for writing. Des
     out (CTRL),a
 ENDM
 
-MACRO SCREEN_ENTER
-    exx
-    push hl
-    push de
-    push bc
-    push iy
-    exx
-ENDM
-MACRO SCREEN_LEAVE
-    xor a                           ; as the BIOS expects it
-    call set_bank
-    exx
-    pop iy
-    pop bc
-    pop de
-    pop hl
-    exx
-ENDM
 MACRO CELL1
     exx
     TO_COLUMN
@@ -91,10 +73,10 @@ ENDM
 MACRO SKIP_COLUMN
 ENDM
 
-pf_set_screen:                      ; L = page, 0-3 or in SCREEN 7 0-1
+set_page:                           ; L = page, 0-3 or in SCREEN 7 0-1
     ld a,l
     add a,a
-IFDEF PF_SCREEN7
+IF SCREEN == 7
     add a,a
 ENDIF
     ld (page0),a
@@ -102,7 +84,7 @@ ENDIF
 
 place:
     ld c,a
-IFDEF PF_SCREEN7
+IF SCREEN == 7
     and $3F
     or $40
     ld d,a
@@ -436,18 +418,14 @@ rules:                              ; P, Q, R
     defb $00,$00,$00                ; XOR: only R counts
     defb $00,$00,$00                ; ERASE: the background's color, where there is text
 
-; A = text's color * 16 + background's. See set_up for pf_init's. Destroys AF, BC, DE, HL.
+; D = text's color, E = background's. Destroys AF, BC, DE, HL.
 ; PF_XOR swaps these two colors, and others as it goes.
-pf_set_colors:
-    ld c,a
+set_colors:
+    ld a,e
     call spread
     ld (paper),a
     ld b,a
-    ld a,c
-    rrca
-    rrca
-    rrca
-    rrca
+    ld a,d
     call spread
     ld (ink),a
     ld c,a
@@ -464,7 +442,7 @@ ENDIF
 ; Make a page from D on for each byte of a row. B = a byte with pixels of 0, C = of 1
 pages:
     ld hl,parts                     ; what a byte can be
-IFDEF PF_SCREEN6
+IF SCREEN == 6
     ld e,0
 pg_part:
     push hl
@@ -525,7 +503,7 @@ pg_same:
     ld a,c
     add a,a
     add a,a
-IFDEF PF_SCREEN6
+IF SCREEN == 6
     add a,a
     add a,a
 ENDIF
@@ -547,7 +525,7 @@ pg_full:
     inc d
     srl c
     srl c
-IFDEF PF_SCREEN6
+IF SCREEN == 6
     srl c
     srl c
 ENDIF
@@ -555,7 +533,7 @@ ENDIF
     ret
 
 spread:                             ; A = a color -> A = a byte of it. Destroys L
-IFDEF PF_SCREEN6
+IF SCREEN == 6
     and 3
     ld l,a
     add a,a
@@ -572,16 +550,16 @@ ENDIF
     or l
     ret
 
-set_up:                             ; for pf_init
+set_up:                             ; the mask tables, and the colors to start with
     ld bc,$00FF
     ld d,MASK
     call pages
-IFDEF PF_SCREEN6
-    ld a,$31                        ; the BIOS's light green on black
+IF SCREEN == 6
+    ld de,$0301                     ; the BIOS's light green on black
 ELSE
-    ld a,$F4                        ; white on blue
+    ld de,$0F04                     ; white on blue
 ENDIF
-    jp pf_set_colors
+    jp set_colors
 
 first:  defw 0                      ; the address of the first line's column 0
 bank:   defb 0                      ; and register 14 for it
@@ -590,7 +568,7 @@ now:    defb 0                      ; what register 14 is
 ink:    defb 0                      ; bytes of the colors
 paper:  defb 0
 flip:   defb 0
-IFDEF PF_SCREEN6
+IF SCREEN == 6
 parts:  defs 16
 ELSE
 parts:  defs 4

@@ -4,8 +4,7 @@
    make coco3demo FONT=file.pf */
 #include <cmoc.h>
 #include <coco.h>
-#define PF_COCO3  80                    /* bytes a line: link with -lpropfont-coco3-80 */
-#include "propfont.h"
+#include "propfont.h"                  /* link with -lpropfont-coco-all */
 #include "pf_style.h"
 #include "pf_wrap.h"
 
@@ -14,7 +13,9 @@
 /* The screen is in the 8K blocks $30 and $31, where Basic has its HSCREEN pictures. While we
    draw, they are at $8000-$BFFF instead of Basic, which is in blocks $3C and $3D. */
 #define SCREEN  ((unsigned char *)0x8000)
-#define SIZE    (PF_COCO3 * PF_SCREEN_HEIGHT)
+#define WIDTH   640                     /* of HSCREEN 3, pf_set_graphics(3) */
+#define STRIDE  80                      /* bytes a line */
+#define SIZE    (STRIDE * PF_SCREEN_HEIGHT)
 #define PASSES  16                      /* enough to take a few seconds */
 
 #define BACKGROUND  0x08                /* RGB: dark blue */
@@ -70,7 +71,7 @@ static void stripes(unsigned char top) {
     for (y = top; y < top + 16; ++y) {
         to = pf_line(y);
         memset(to, y & 1 ? 0 : 0x80, 56);       /* every eighth pixel */
-        memset(to + 56, 0xFF, PF_COCO3 - 56);
+        memset(to + 56, 0xFF, STRIDE - 56);
     }
 }
 
@@ -131,6 +132,7 @@ int main(void) {
     mapScreen();
     memset(SCREEN, 0, SIZE);
     pf_init(SCREEN);
+    pf_set_graphics(3);
     pf_set_font(font);
     video();
 
@@ -139,7 +141,7 @@ int main(void) {
     end = PF_SCREEN_HEIGHT - 1 - height;
 
     text(PF_INVERT, 0, 0, title);
-    for (x = pf_text_width(title); x < PF_SCREEN_WIDTH; x += pf_text_width(" "))
+    for (x = pf_text_width(title); x < WIDTH; x += pf_text_width(" "))
         pf_draw(x, 0, " ");
 
     pf_set_mode(PF_COPY);
@@ -183,7 +185,7 @@ int main(void) {
     for (i = 0; i < stairs; ++i)        /* starts left of the window and leaves it right */
         pf_draw(328 - i * 6, top + i * height,
                 "This line is much wider than the window that it is drawn in, so both of its ends are cut off");
-    pf_set_clip(0, 0, PF_SCREEN_WIDTH, PF_SCREEN_HEIGHT);
+    pf_set_clip(0, 0, WIDTH, PF_SCREEN_HEIGHT);
 
     text(PF_COPY, 8, end, line);
     unmapScreen();

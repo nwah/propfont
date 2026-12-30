@@ -8,15 +8,16 @@ IFNDEF PF_TABLES
 ENDIF
     ASSERT PF_TABLES == 4 || PF_TABLES == 2 || PF_TABLES == 0
     defc TABLE_PAGES = PF_TABLES*4
-; Pages of tables for the colors of the MSX2's screens, after the rest
+; Pages of tables for the colors of the MSX2's screens, after the rest: what the largest one needs
+    INCLUDE "pf_modes.inc"
 IFDEF PF_SCREEN5
+    defc COLOR_PAGES = 8
+ELSE
+IFDEF PF_SCREEN7
     defc COLOR_PAGES = 8
 ELSE
 IFDEF PF_SCREEN6
     defc COLOR_PAGES = 4
-ELSE
-IFDEF PF_SCREEN7
-    defc COLOR_PAGES = 8
 ELSE
 IFDEF PF_SCREEN8
     defc COLOR_PAGES = 1

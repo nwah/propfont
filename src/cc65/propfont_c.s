@@ -56,3 +56,21 @@ _pf_text_width:
         sta pf_str
         stx pf_str+1
         jmp pf_text_width
+
+.if .defined(PF_ALL) .or .defined(PF_GR8) .or .defined(PF_GR15)
+.export   _pf_set_graphics
+_pf_set_graphics = pf_set_graphics
+.endif
+.if .defined(PF_ALL) .or .defined(PF_GR15)
+.export   _pf_set_colors
+_pf_set_colors:
+        and #3
+        sta pf_ptr
+        jsr popa
+        asl a
+        asl a
+        asl a
+        asl a
+        ora pf_ptr
+        jmp pf_set_colors
+.endif
