@@ -3,7 +3,7 @@
 .include "propfont.inc"
 .import   popa, popax
 .export   _pf_init, _pf_set_screen, _pf_set_font, _pf_set_mode, _pf_set_clip
-.export   _pf_draw, _pf_text_width, _pf_line
+.export   _pf_draw, _pf_text_width, _pf_line, _pf_set_fixed
 
 .ifdef __ATARI__
 .export   _pf_set_stride
@@ -27,6 +27,7 @@ _pf_set_font:
         jmp pf_set_font
 
 _pf_set_mode = pf_set_mode
+_pf_set_fixed = pf_set_fixed
 _pf_line = pf_line
 
 _pf_set_clip:

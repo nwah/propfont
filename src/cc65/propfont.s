@@ -63,6 +63,7 @@ tmp:    .res 2
 .export pf_i_first = first, pf_i_count = count, pf_i_pieces = pieces, pf_i_height = height
 .export pf_i_widths = width+1, pf_i_page = page, pf_i_set_widths = sf_narrow
 .export pf_i_endmask = endmask, pf_i_wide_width = wide_width
+.export pf_i_pitch = pitch
 
 .if .defined(__ATARI__)
         .include "../atari/screen.inc"
@@ -82,6 +83,7 @@ height: .res 1
 first:  .res 1
 count:  .res 1
 mode:   .res 1
+fixed:  .res 1                 ; not 0: all glyphs have the same width
 page:   .res 1                 ; first table page
 lmask:  .res 1
 rmask:  .res 1
@@ -118,6 +120,7 @@ pf_init:
         sta height
         lda #0
         sta count
+        sta fixed
         sta pf_clip_l
         sta pf_clip_l+1
         sta pf_clip_t
@@ -297,6 +300,32 @@ pf_set_mode:
 
 ; ---------------------------------------------------------------- measure
 
+pf_set_fixed:
+        sta fixed
+        rts
+
+; A = the width of all glyphs, that of the space; or 0 (and Z set) if they can differ, or there
+; is no space to tell. Destroys tmp.
+pitch:  lda fixed
+        beq @done
+        lda #32
+        sec
+        sbc first
+        cmp count
+        bcs @none
+        tay
+        lda width+1
+        sta tmp
+        lda width+2
+        sta tmp+1
+        lda (tmp),y
+        bpl @done
+        jsr wide_width
+        tay                     ; for Z
+@done:  rts
+@none:  lda #0
+        rts
+
 pf_line:
         jsr line
         lda pf_ptr
@@ -304,6 +333,8 @@ pf_line:
         rts
 
 pf_text_width:
+        jsr pitch
+        bne tw_fixed
         lda #0
         sta tmp
         sta tmp+1
@@ -334,6 +365,36 @@ tw_done:
         lda tmp
         ldx tmp+1
         rts
+
+tw_fixed:                       ; the length times A
+        sta keep
+        ldy #0
+        sty tmp
+        sty tmp+1
+        ldx #0                  ; X:Y = the length
+@count: lda (pf_str),y
+        beq @times
+        iny
+        bne @count
+        inc pf_str+1
+        inx
+        bne @count              ; always
+@times: sty pf_str
+        stx pf_str+1
+@bit:   lsr keep
+        bcc :+
+        lda pf_str
+        clc
+        adc tmp
+        sta tmp
+        lda pf_str+1
+        adc tmp+1
+        sta tmp+1
+:       asl pf_str
+        rol pf_str+1
+        lda keep
+        bne @bit
+        beq tw_done             ; always
 
 ; A = width byte of a wide glyph (128 + PIXELS + extra piece) -> A = its whole width.
 ; Keeps Y.

@@ -1,17 +1,19 @@
 #!/bin/sh
-# Make fonts/x11 from the X Window System's font packages, unpacked:
+# Make fonts/proportional, and Courier in fonts/mono, from the X Window System's font packages,
+# unpacked:
 #   x11fonts.sh font-adobe-75dpi-1.0.4 font-adobe-100dpi-1.0.4 font-bitstream-75dpi-1.0.4
 # They are at https://www.x.org/archive/individual/font/
 # The fonts are named by family, style and size in pixels, from the FONT line of the BDF.
 # If two packages have the same one, the first is used. Those over 16 rows are left out.
 set -e
-test $# -gt 0 || { sed -n '2,3s/^# *//p' "$0"; exit 1; }
+test $# -gt 0 || { sed -n '2,4s/^# *//p' "$0"; exit 1; }
 tools=$(dirname "$0")
-fonts=$tools/../fonts/x11
+fonts=$tools/../fonts/proportional
+mono=$tools/../fonts/mono
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$fonts"
-rm -f "$fonts"/*.pf
+mkdir -p "$fonts" "$mono"
+rm -f "$fonts"/*.pf "$mono"/Courier-*.pf     # the others in fonts/mono are not from X11
 
 for package; do
   license=$(basename "$package" | sed -E 's/^font-([a-z]+).*/\1/')
@@ -31,7 +33,11 @@ for package; do
       Terminal-*) continue;;            # not a text face, and half of it is in DEC's own encoding
       "") echo "$font: no FONT name" >&2; exit 1;;
     esac
-    test -e "$fonts/$name.pf" || mv "$font" "$fonts/$name.pf"
+    case $name in
+      Courier-*) target=$mono; cp "$package/COPYING" "$mono/COPYING.$license";;
+      *) target=$fonts;;
+    esac
+    test -e "$target/$name.pf" || mv "$font" "$target/$name.pf"
   done
 done
-ls "$fonts"/*.pf | wc -l | sed 's/ *//; s/$/ fonts/'
+ls "$fonts"/*.pf "$mono"/Courier-*.pf | wc -l | sed 's/ *//; s/$/ fonts/'

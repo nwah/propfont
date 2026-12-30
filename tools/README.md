@@ -12,6 +12,7 @@ Python 3 scripts that make fonts for propfont.
 | [`pfpet.py`](#pfpetpy) | `.pf` to PETSCII order, for the C64 | – |
 | [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
 
+`pffixed.py` is the part of the first four for [fixed-width fonts](#fixed-width-fonts).
 `sdcclib.py` is not a font tool: `make` uses it to convert z88dk's libraries for SDCC.
 
 The Atari uses `.pf` files as they are. [`docs/font-format.md`](../docs/font-format.md)
@@ -31,6 +32,28 @@ From the root of the repository:
 
 The demos' make rules take a `.pf` and convert it themselves. You only need `pf7.py`,
 `pfpet.py` and `pfcol.py` for your own programs.
+
+## Fixed-width fonts
+
+`macfont.py` (with `--propfont`), `fixed2pf.py`, `font2pf.py` and `bdf2pf.py` can give all characters the
+same width:
+
+| Option | Meaning |
+|---|---|
+| `--fixed` | Every character 8 pixels wide, with its glyph centered |
+| `--width N` | With `--fixed`: N pixels instead, 1-16 |
+
+    python3 tools/font2pf.py --fixed --width 11 12 Verdana.ttf
+
+- In a font that is fixed-width already, all glyphs move by the same amount, so that they stay where
+  they are relative to each other. In others, each is centered by its own pixels.
+- If a glyph doesn't fit, there is no font, only a message with the characters and the width they need.
+- `fixed2pf.py` doesn't trim the characters then, so at 8 pixels they stay as they are. `--gap` and
+  `--space` do nothing.
+- Over 8 pixels, every character takes an extra piece. That is too many for `pfpet.py` (use [ASCII
+  strings](../README.md#commodore-64) on the C64) and for `--msx`.
+- [`pf_set_fixed(1)`](../README.md#pf_set_fixed) makes measuring and wrapping
+  faster in these fonts.
 
 ## macfont.py
 
@@ -176,13 +199,13 @@ only has the sizes that are in the file.
 
 ## bdf2pf.py
 
-    python3 tools/bdf2pf.py [-o DIR] FILE.bdf...
+    python3 tools/bdf2pf.py [options] FILE.bdf...
 
 Converts printable ASCII from BDF bitmap fonts to `NAME.pf`. The pixels and spacing are the font's own.
 A character that isn't in the font gets a warning.
 
-`x11fonts.sh` uses it to make the fonts in [`fonts/x11`](../fonts/x11/README.md) from the X Window
-System's packages.
+`x11fonts.sh` uses it to make the fonts in [`fonts/proportional`](../fonts/proportional/README.md) and
+Courier in [`fonts/mono`](../fonts/mono/README.md) from the X Window System's packages.
 
 ## pf7.py and pfcol.py
 

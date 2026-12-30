@@ -26,6 +26,8 @@ IFNDEF PF_DRIVER
     GLOBAL pf_set_screen    ; HL = screen; keeps the tables
     GLOBAL pf_set_font      ; HL = font
     GLOBAL pf_set_mode      ; A = PF_*
+    GLOBAL pf_set_fixed     ; A = 1: all glyphs of the font have the same width, so measuring and
+                            ; wrapping don't look each up. 0, as after pf_init: they can differ
     GLOBAL pf_set_clip      ; uses pf_clip_l/r (words, right exclusive, inside the screen), pf_clip_t/b (bytes)
     GLOBAL pf_draw          ; HL = text, 0-ended; DE = x, BC = y of its top left (signed)
     GLOBAL pf_text_width    ; HL = text -> HL = width in pixels

@@ -11,6 +11,7 @@ _pf_set_mode    EXPORT
 _pf_set_clip    EXPORT
 _pf_draw        EXPORT
 _pf_text_width  EXPORT
+_pf_set_fixed   EXPORT
         IFDEF PF_MULTI
 _pf_set_graphics EXPORT
 _pf_set_colors  EXPORT
@@ -32,6 +33,9 @@ _pf_set_font
 _pf_set_mode
         ldb     3,s
         jmp     >pf_set_mode
+_pf_set_fixed
+        ldb     3,s
+        jmp     >pf_set_fixed
         IFDEF PF_MULTI
 _pf_set_graphics
         ldb     3,s

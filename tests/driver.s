@@ -23,6 +23,10 @@ startup:
         lda #>screen
         sta pf_ptr+1
         jsr pf_init
+.ifdef FIXED
+        lda #1
+        jsr pf_set_fixed
+.endif
         lda #<cases
         sta p
         lda #>cases

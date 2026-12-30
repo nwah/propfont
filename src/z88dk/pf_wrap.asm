@@ -3,7 +3,7 @@
 
     INCLUDE "propfont.inc"
     INCLUDE "pf_wrap.inc"
-    EXTERN PF_WORK, pf_i_first1, pf_i_count1, pf_i_wide_width
+    EXTERN PF_WORK, pf_i_first1, pf_i_count1, pf_i_wide_width, pf_i_pitch
     PUBLIC pf_i_wrap_extra
 
     INCLUDE "pf_tables.inc"
@@ -25,6 +25,16 @@ pf_wrap:
     ld l,a
     ret
 wr_start:
+    push hl
+    push de
+    push bc
+    call pf_i_pitch
+    pop bc
+    pop de
+    pop hl
+    or a
+    jp nz,wr_fixed
+wr_own:
     ld c,0
     push hl
     ld h,c
@@ -129,3 +139,67 @@ wr_rest:
     ret nz
     inc hl
     ret
+
+; All glyphs have the same width, A: divide, and count characters instead of adding up widths
+wr_fixed:
+    ld c,a
+    ld a,(pf_i_wrap_extra+1)
+    add a,c
+    jp c,wr_own                     ; too wide for this
+    push hl
+    push de
+    ld e,a
+    ld d,0
+    ld hl,(width+1)
+    ld a,b                          ; A = the room that is left when the width is full
+    or a
+wr_divide:
+    jr z,wr_divided
+    sbc hl,de
+    jr c,wr_divided
+    dec a
+    jr wr_divide
+wr_divided:
+    ld (least+1),a
+    pop de
+    pop hl
+    ld c,0
+
+wr_fnext:
+    ld a,(hl)
+    or a
+    jr z,wr_end
+    cp PF_NEWLINE
+    jr z,wr_end
+    cp 32
+    jr z,wr_fspace
+    inc b
+    dec b
+    jr z,wr_full
+    dec b
+    ld (de),a
+    ld a,b
+least:
+    cp 0
+    jr c,wr_full
+    res 0,c
+    set 2,c
+    inc hl
+    inc de
+    jr wr_fnext
+wr_fspace:                          ; spaces can go over the edge
+    bit 0,c
+    jr nz,wr_fgap
+    ld (break_text+1),hl
+    ld (break_line+1),de
+    set 0,c
+    set 1,c
+wr_fgap:
+    inc b
+    dec b
+    jr z,wr_full
+    dec b
+    ld (de),a
+    inc hl
+    inc de
+    jr wr_fnext

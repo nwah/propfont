@@ -34,7 +34,8 @@
 
 ; What the optional pf_style.asm and pf_wrap.asm need to know
     PUBLIC pf_i_height, pf_i_first1, pf_i_first2, pf_i_first3
-    PUBLIC pf_i_count1, pf_i_count3, pf_i_count4, pf_i_wide_width
+    PUBLIC pf_i_count1, pf_i_count3, pf_i_count4, pf_i_wide_width, pf_i_pitch
+    defc pf_i_pitch = pitch
     defc pf_i_wide_width = wide_width
     defc pf_i_height = height
     defc pf_i_first1 = first1+1
@@ -80,6 +81,8 @@ ENDIF
 ; ---------------------------------------------------------------- setup
 
 pf_init:
+    xor a
+    ld (fixed+1),a
 IFDEF PF_MULTI
     ld (screen),hl
 ELSE
@@ -259,7 +262,39 @@ sf_same:
 
 ; ---------------------------------------------------------------- measure
 
+pf_set_fixed:
+    ld (fixed+1),a
+    ret
+
+; A = the width of all glyphs, that of the space; or 0 if they can differ, or there is no space
+; to tell. Destroys BC, DE and HL.
+pitch:
+fixed:
+    ld a,0                          ; set by pf_set_fixed
+    or a
+    ret z
+    ld a,32
+    ld hl,first1+1
+    sub (hl)
+    ld hl,count1+1
+    cp (hl)
+    jr nc,pi_none
+    ld e,a
+    ld d,GT
+    ld a,(de)
+    or a
+    call m,wide_width
+    ret
+pi_none:
+    xor a
+    ret
+
 pf_text_width:
+    push hl
+    call pitch
+    pop hl
+    or a
+    jr nz,tw_fixed
     ex de,hl
     ld hl,0
 tw_next:
@@ -283,6 +318,31 @@ count1:
     add hl,de
     pop de
     jr tw_next
+
+tw_fixed:                           ; the length times A
+    ld e,a
+    xor a
+    ld b,a
+    ld c,a
+    cpir                            ; BC = -1 - length
+    ld a,b
+    cpl
+    ld b,a
+    ld a,c
+    cpl
+    ld c,a
+    ld hl,0
+tw_bit:
+    srl e
+    jr nc,tw_double
+    add hl,bc
+tw_double:
+    sla c
+    rl b
+    ld a,e
+    or a
+    jr nz,tw_bit
+    ret
 
 ; A = width byte of a wide glyph -> A = its whole width. Destroys BC, DE.
 wide_width:

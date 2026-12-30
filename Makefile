@@ -164,11 +164,11 @@ $(BUILD)/hello.xex $(BUILD)/intl.xex $(BUILD)/styles.xex $(BUILD)/wrap.xex: $(BU
 # Text in color, in GRAPHICS 15
 colordemo: $(BUILD)/color.xex
 $(BUILD)/color.xex: demos/atari/color.c $(CORE)/propfont.h $(CORE)/pf_style.h $(CORE)/pf_wrap.h $(ALLLIB) \
-  fonts/x11/Helvetica-Bold-12.pf fonts/x11/Helvetica-8.pf
+  fonts/proportional/Helvetica-Bold-12.pf fonts/proportional/Helvetica-8.pf
 	@mkdir -p $(BUILD)/color
 	printf '.export _title, _body\n.rodata\n_title: .incbin "Helvetica-Bold-12.pf"\n_body: .incbin "Helvetica-8.pf"\n' \
 	  > $(BUILD)/color/fonts.s
-	cl65 -t atari -O -I $(CORE) --bin-include-dir fonts/x11 --obj-path $(BUILD)/color \
+	cl65 -t atari -O -I $(CORE) --bin-include-dir fonts/proportional --obj-path $(BUILD)/color \
 	  -Wl -D,__RESERVED_MEMORY__=0x2000 -o $@ demos/atari/color.c $(BUILD)/color/fonts.s $(ALLLIB)
 
 # The MADS demos, build/mads/hello.xex and wrap.xex
@@ -326,8 +326,8 @@ coco3demo: $(COCOALL)
 # And in 320x192 with 16 colors
 color3demo: $(COCOALL)
 	@mkdir -p $(BUILD)/color3
-	python3 tools/pfcol.py fonts/x11/Helvetica-Bold-12.pf $(BUILD)/color3/title.pfc
-	python3 tools/pfcol.py fonts/x11/Helvetica-8.pf $(BUILD)/color3/body.pfc
+	python3 tools/pfcol.py fonts/proportional/Helvetica-Bold-12.pf $(BUILD)/color3/title.pfc
+	python3 tools/pfcol.py fonts/proportional/Helvetica-8.pf $(BUILD)/color3/body.pfc
 	$(DEFOOGI) cmoc -I$(CCORE) --intdir=$(BUILD)/color3 -o $(BUILD)/color3.bin \
 	  demos/coco/color3.c demos/coco/color3_font.asm -L$(BUILD) -lpropfont-coco-all
 

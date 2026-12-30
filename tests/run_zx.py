@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw random strings with the ZX Spectrum library in z88dk-ticks and compare the whole
 screen, attributes too, with a plain model; then time typical text. Then the same for the styled
-text of pf_style. Usage: run_zx.py [--styled] [--tables=K] [seed]
+text of pf_style, and both after pf_set_fixed. Usage: run_zx.py [--styled] [--tables=K] [seed]
 (--styled: only the styled part; --tables: PF_TABLES, 4, 2 or 0)"""
 import os
 import re
@@ -41,10 +41,11 @@ def initial():
     return bytearray((at * 37 + (at >> 8) * 11 + 5) & 255 for at in range(SIZE))
 
 
-def assemble(styling=False):
+def assemble(styling=False, fixed=False):
     """Build the driver and the library once; return the program and its labels"""
-    work = os.path.join(OUT, 'zx-styled' if styling else 'zx')
+    work = os.path.join(OUT, ('zx-styled' if styling else 'zx') + ('-fixed' if fixed else ''))
     extra = ['-DSTYLED', run_msx.STYLE_LIB] if styling else []
+    extra += ['-DFIXED'] if fixed else []
     os.makedirs(work, exist_ok=True)
     for old in 'app.bin', 'app.map':
         if os.path.exists(f'{work}/{old}'):
@@ -103,9 +104,10 @@ def check(cases, font, dumps):
 
 
 def random_batch(job):
-    batch, program, labels, styling = job
-    font, wide, cases, data = run_msx.make_batch(batch, BASE, MOST, styling)
+    batch, program, labels, styling, pitch = job
+    font, wide, cases, data = run_msx.make_batch(batch, BASE, MOST, styling, pitch)
     name = f'zx-s{batch}' if styling else f'zx{batch}'
+    name += f'-fixed{pitch}' if pitch else ''
     output = ticks(program, data, name, '-end', labels['all_done'], '-iochar', '85')
     bad = check(cases, font, re.sub(rb'\d+\n\Z', b'', output))    # less the cycle count
     label = f's{batch}' if styling else batch
@@ -160,16 +162,16 @@ def timing(program, labels, styling=False):
     report('COPY', 1, text[:20], font(9, [12] * 96), '12 pixels wide, 9 rows, 20 characters')
 
 
-def drawings(program, labels, styling, batches):
+def drawings(program, labels, styling, batches, fixed=False):
     with Pool(4) as pool:
         results = pool.map(random_batch,
-                           [(batch, program, labels, styling) for batch in range(batches)])
+                           [(batch, program, labels, styling, fixed and run.PITCHES[batch]) for batch in range(batches)])
     for result in results:
         for line in result[2]:
             print(line)
     total, wrong = (sum(result[i] for result in results) for i in range(2))
     kind = 'styled' if styling else 'random'
-    print(f'{total - wrong} of {total} {kind} drawings match the model', flush=True)
+    print(f'{total - wrong} of {total} {kind} drawings{" after pf_set_fixed" if fixed else ""} match the model', flush=True)
     return wrong
 
 
@@ -182,4 +184,6 @@ if __name__ == '__main__':
     program, labels = assemble(True)
     wrong += drawings(program, labels, True, STYLED_BATCHES)
     timing(program, labels, True)
+    for styling in [True] if run.STYLED_ONLY else [False, True]:
+        wrong += drawings(*assemble(styling, True), styling, len(run.PITCHES), True)
     sys.exit(wrong > 0)

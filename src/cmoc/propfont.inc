@@ -16,6 +16,8 @@ pf_set_screen   IMPORT  ; X = screen; keeps the tables
 pf_line         IMPORT  ; B = line -> D = its address
 pf_set_font     IMPORT  ; X = font
 pf_set_mode     IMPORT  ; B = PF_*
+pf_set_fixed    IMPORT  ; B = 1: all glyphs of the font have the same width, so measuring and
+                        ; wrapping don't look each up. 0, as after pf_init: they can differ
 pf_set_clip     IMPORT  ; uses pf_clip_l/r (words, right exclusive), pf_clip_t/b (bytes)
 pf_draw         IMPORT  ; D = x, Y = y of the top left (signed), X = text, 0-ended
 pf_text_width   IMPORT  ; X = text -> D = width in pixels

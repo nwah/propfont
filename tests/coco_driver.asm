@@ -29,6 +29,10 @@ fill    tfr     x,d
         blo     fill
         ldx     #SCREEN
         jsr     pf_init
+        IFDEF SETFIXED
+        ldb     #1
+        jsr     pf_set_fixed
+        ENDC
         ldu     #CASES
         bsr     word
         std     font

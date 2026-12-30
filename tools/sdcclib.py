@@ -240,7 +240,9 @@ def main(library, out, work):
     labels = aliases(modules)
     os.makedirs(work, exist_ok=True)
     objects = []
-    for name in sorted(modules):
+    # Backwards, because in the order of the alphabet sdldz80 4.6.0 can stop with "Invalid symbol
+    # type" or "Header area list overflow", depending on the length of names. run_sdcc.py finds out.
+    for name in sorted(modules, reverse=True):
         asm, obj = os.path.join(work, name + '.s'), os.path.join(work, name + '.rel')
         with open(asm, 'w') as f:
             f.write(source(modules[name], labels[name]))
