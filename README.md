@@ -112,6 +112,7 @@ Get a font as a `.pf` file, then convert it if your machine needs it:
      BBC Micro, Amstrad CPC or PC), by trimming the blank columns around each character. [See details](tools/README.md)
    - `tools/font2pf.py` renders them from TrueType and OpenType fonts, at the size you give in. [See details](tools/README.md)
    - `tools/bdf2pf.py` converts BDF bitmap fonts. [See details](tools/README.md#bdf2pfpy)
+   - With `--fixed`, these four give all characters the same width. [See details](tools/README.md#fixed-width-fonts)
 
 2. **Convert it for your machine:**
 

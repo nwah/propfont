@@ -3,6 +3,7 @@
 bdf2pf.py [options] FILE...
 
 Nothing is rendered: the pixels are the font's own.  Takes printable ASCII and writes NAME.pf.
+--fixed gives all characters the same width.
 Needs Pillow 10.1 or later.  See docs/font-format.md.
 """
 import argparse
@@ -10,6 +11,7 @@ import os
 import sys
 
 from macfont import FontError, make_propfont
+from pffixed import add_arguments, check_arguments, make_fixed
 
 
 def read_bdf(path):
@@ -63,8 +65,10 @@ def pick(font, codes):
 def main():
     parser = argparse.ArgumentParser(description="Convert BDF bitmap fonts to .pf fonts.")
     parser.add_argument("-o", dest="outdir", metavar="DIR", default=".", help="output directory")
+    add_arguments(parser)
     parser.add_argument("files", nargs="+", metavar="FILE")
     args = parser.parse_args()
+    check_arguments(parser, args)
     status = 0
     for path in args.files:
         try:
@@ -73,6 +77,8 @@ def main():
             if missing:
                 print(f"{path}: warning: no glyphs for {' '.join(missing)}", file=sys.stderr)
             data = make_propfont(metrics, glyphs)
+            if args.fixed:
+                data = make_fixed(data, args.width)
             name = os.path.splitext(os.path.basename(path))[0] + ".pf"
             os.makedirs(args.outdir, exist_ok=True)
             with open(os.path.join(args.outdir, name), "wb") as target:

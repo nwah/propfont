@@ -2,7 +2,8 @@
 """Render TrueType and OpenType outline fonts to .pf fonts: font2pf.py [options] SIZE FILE...
 
 SIZE is in pixels per em.  Characters 32-126 are drawn 1 bit per pixel, without antialiasing,
-with the font's own advances and sidebearings.  FreeType hints for a monochrome target: it uses
+with the font's own advances and sidebearings (--fixed gives all characters the same width
+instead).  FreeType hints for a monochrome target: it uses
 the font's hinting instructions, or its autohinter for TrueType fonts that have none.
 Writes NAME-SIZE.pf (NAME-VARIATION-SIZE.pf with --variation) for each FILE.
 Needs Pillow 10.1 or later.  See docs/font-format.md.
@@ -15,6 +16,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 from macfont import FontError, make_propfont
+from pffixed import add_arguments, check_arguments, make_fixed
 
 NOTDEF = "\U0010ffff"      # a noncharacter, so it always draws .notdef
 
@@ -92,9 +94,11 @@ def main():
         description="Render TrueType and OpenType outline fonts to .pf fonts.")
     parser.add_argument("-o", dest="outdir", metavar="DIR", default=".", help="output directory")
     parser.add_argument("--variation", metavar="NAME", help="named style of a variable font")
+    add_arguments(parser)
     parser.add_argument("size", type=pixel_size, metavar="SIZE", help="pixels per em")
     parser.add_argument("files", nargs="+", metavar="FILE")
     args = parser.parse_intermixed_args()   # allow options among the files
+    check_arguments(parser, args)
 
     used, status = set(), 0
     for path in args.files:
@@ -107,6 +111,8 @@ def main():
             metrics, glyphs, missing = read_glyphs(font, args.size)
             # make_propfont widens cells for overhanging ink: .pf has no negative bearings
             data = make_propfont(metrics, glyphs)
+            if args.fixed:
+                data = make_fixed(data, args.width)
             name = re.sub(r"[^A-Za-z0-9._-]", "_", "-".join(stem + [f"{args.size:g}"])) + ".pf"
             if name.lower() in used:       # macOS filesystems ignore case
                 raise FontError(f"{name} was already written for another input")
@@ -117,7 +123,7 @@ def main():
             used.add(name.lower())
             if missing:
                 print(f"{path}: warning: no glyphs for {' '.join(missing)}", file=sys.stderr)
-            advances = [glyph["advance"] for glyph in glyphs]
+            advances = [args.width] if args.fixed else [glyph["advance"] for glyph in glyphs]
             print(f"{target}: rows {data[0] & 127}, ascent {data[3]}, "
                   f"widths {min(advances)}-{max(advances)}")
         except (FontError, OSError) as e:

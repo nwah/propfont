@@ -3,7 +3,8 @@
 
 For every strike found this writes NAME.bin (glyph pixels), NAME.json (metrics)
 and NAME.png (contact sheet), plus with --propfont NAME.pf, a font for the Atari
-renderer in src/cc65/propfont.inc.  All integers in the Mac formats are big-endian.
+renderer in src/cc65/propfont.inc (with --fixed, all its characters have the same width).
+All integers in the Mac formats are big-endian.
 """
 import argparse
 import json
@@ -13,6 +14,8 @@ import struct
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
+
+from pffixed import FontError, add_arguments, check_arguments, make_fixed
 
 STYLES = ("Bold", "Italic", "Underline", "Outline", "Shadow", "Condensed", "Extended")
 FONT_TYPES = (b"FOND", b"NFNT", b"FONT")
@@ -42,10 +45,6 @@ MSX_CHARSETS = {name: {code: char for code, char in enumerate(chars, 128) if cha
 # from the first Cyrillic letter on past 255 to 0-126. That loses a few symbols.
 MSX_LETTERS = {"international": range(32, 226), "brazilian": range(32, 226),
                "russian": range(192, 256 + 127)}
-
-
-class FontError(Exception):
-    pass
 
 
 def take(data, offset, length):
@@ -491,6 +490,8 @@ def process_file(path, args, used):
                         data = make_propfont(metrics, glyphs, args.gap, charset,
                                              MSX_LETTERS[args.msx])
                         warn(f"{label}: propfont: many wide glyphs, so some symbols are left out")
+                    if args.fixed:
+                        data = make_fixed(data, args.width)
                     with open(os.path.join(args.outdir, name + ".pf"), "wb") as f:
                         f.write(data)
                 except FontError as e:
@@ -526,6 +527,7 @@ def main():
     parser.add_argument("--gap", type=int, choices=range(5), default=0,
                         help="with --propfont: at least this many blank columns "
                              "right of each glyph (default 0: the font's own spacing)")
+    add_arguments(parser)
     charsets = parser.add_mutually_exclusive_group()
     charsets.add_argument("--international", action="store_true",
                           help="with --propfont: the Atari's international character "
@@ -535,6 +537,9 @@ def main():
                                "international, brazilian or russian (from a Cyrillic font)")
     parser.add_argument("files", nargs="+", metavar="FILE")
     args = parser.parse_intermixed_args()   # allow options among the files
+    check_arguments(parser, args)
+    if args.fixed and not args.propfont:
+        parser.error("--fixed needs --propfont")
 
     used = set()
     results = [process_file(path, args, used) for path in args.files]
