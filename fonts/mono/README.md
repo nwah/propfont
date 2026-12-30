@@ -3,6 +3,8 @@
 Bitmap fonts designed with one width for all characters, as `.pf` files with printable ASCII. The pixels
 and spacing are the originals'.
 
+![Every font here: Cherry, Departure Mono and Courier, in all sizes and styles](../../docs/images/fonts-mono.png)
+
 | Family | Sizes | Character width in pixels | Styles | License |
 |---|---|---|---|---|
 | Cherry | 10, 11, 12, 13 | 6, 6, 7, 7 | regular, Bold | `COPYING.cherry` (MIT) |

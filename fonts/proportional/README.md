@@ -3,6 +3,8 @@
 Bitmap fonts from the X Window System, as `.pf` files with printable ASCII. The pixels and spacing are the
 originals'.
 
+![Every font here: Helvetica, Times, New Century Schoolbook, Charter and Symbol, in all sizes and styles](../../docs/images/fonts-proportional.png)
+
 | Family | Sizes in pixels | Styles | License |
 |---|---|---|---|
 | Helvetica | 8, 10, 11, 12, 14 | regular, Bold, Oblique, BoldOblique | `COPYING.adobe` |
