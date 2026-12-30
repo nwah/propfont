@@ -39,6 +39,8 @@ PF_CHARSET_SIZE  = 4+187+187*8
 .global   pf_set_screen    ; pf_ptr = screen; keeps the tables
 .global   pf_line          ; A = line, from 0 -> A/X = its address
 .global   pf_set_font      ; pf_ptr = font
+.global   pf_set_fixed     ; A = 1: all glyphs of the font have the same width, so measuring and
+                           ; wrapping don't look each up. 0, as after pf_init: they can differ
 .global   pf_set_mode      ; A = PF_*
 .global   pf_set_clip      ; uses pf_clip_l/r (words, right exclusive), pf_clip_t/b (bytes)
 .global   pf_draw          ; pf_x, pf_y (signed words) = top left, pf_str = text, 0-ended

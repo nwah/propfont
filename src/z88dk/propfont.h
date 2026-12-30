@@ -31,6 +31,10 @@ void pf_init(void *screen) __z88dk_fastcall;
 void pf_set_screen(void *screen) __z88dk_fastcall;
 /* A .pfc font, made from a .pf by tools/pfcol.py */
 void pf_set_font(const void *font) __z88dk_fastcall;
+/* 1: all glyphs of the font have the same width, so measuring and wrapping can be faster. They take
+   the space's, and count every character: use only those in the font. 0, as after pf_init: they
+   can differ. Drawing is the same. */
+void pf_set_fixed(unsigned char fixed) __z88dk_fastcall;
 void pf_set_mode(unsigned char mode) __z88dk_fastcall;
 /* Right and bottom are exclusive. The rectangle must lie on the screen. */
 void pf_set_clip(unsigned int left, unsigned int top,

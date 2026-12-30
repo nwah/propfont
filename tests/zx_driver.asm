@@ -28,6 +28,10 @@ fill:
     jr nz,fill
     ld hl,PF_SCREEN
     call pf_init
+IFDEF FIXED
+    ld a,1
+    call pf_set_fixed
+ENDIF
     ld hl,(CASES)
     call pf_set_font
     ld a,(CASES+2)

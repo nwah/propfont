@@ -231,14 +231,22 @@ def box_bytes(case):
     return bytes([mode]) + words + bytes([height, spacing, style]) + text + b'\0'
 
 
-def make_batch(target, batch, seed, box=False):
-    """A font for the model, its bytes for the machine, and the cases"""
+def make_batch(target, batch, seed, box=False, pitch=0):
+    """pitch: the width of all glyphs, for pf_set_fixed, or 0. Returns a font for the model, its bytes for the machine, and the cases"""
     number = TARGETS.index(target) * BATCHES + batch
-    rnd.seed(seed * 1000 + number + 500 * box)
+    rnd.seed(seed * 1000 + number + 500 * box + 250 * bool(pitch))
     height = run.styled_heights(number, 1)[0]
     first, count, wide = rnd.choice([1, 32]), rnd.choice([40, 96, 191]), bool(batch & 1)
-    if target == 'apple2':
+    if pitch and target != 'apple2':
+        font = run.fixed_font(height, first, pitch)
+        data = bytes(run.font_bytes(font))
+        if target in ('zx', 'coco'):
+            data = columns(data)
+    elif target == 'apple2':
         face = run_apple2.random_font(height, first, count, wide)
+        if pitch:
+            count = 96
+            face = height, first, height - 1, [[[1] * pitch] * height] * count
         data = bytes(pack(*face))
         widths = [len(glyph[0]) for glyph in face[3]]
         font = dict(h=height, first=first, count=count, w=widths,
@@ -252,6 +260,9 @@ def make_batch(target, batch, seed, box=False):
     generate, encode, most = ((random_box, box_bytes, BOX_MOST) if box else
                               (random_case, case_bytes, MOST))
     cases = [generate(target, font, longest) for _ in range(BOXES if box else CASES)]
+    if pitch:
+        cases = [case[:-1] + (bytes(char for char in case[-1] if char in (SPACE, NEWLINE[target])
+                                    or run.inside(font, [char])),) for case in cases]
     while 3 + len(data) + sum(len(encode(case)) for case in cases) > most[target]:
         index = max(range(len(cases)), key=lambda index: len(cases[index][-1]))
         text = cases[index][-1]
@@ -277,7 +288,7 @@ def core_sources(target, box):
             for source in (BOX_SOURCES if box else SOURCES)]
 
 
-def build_6502(target, records, data, name, box=False, *defines):
+def build_6502(target, records, data, name, box=False, *defines, fixed=False):
     """Build the driver with these cases; return the program's path"""
     def lines(values):
         return [' .byte ' + ','.join(map(str, values[at:at + 32]))
@@ -294,6 +305,7 @@ def build_6502(target, records, data, name, box=False, *defines):
     if target != 'apple2':
         defines += ('PF_TABLES=' + run.TABLES,)
     defines = (macro + '=1',) + (('BOX=1',) if box else ()) + defines
+    defines += ('FIXED=1',) if fixed else ()
     options = [option for define in defines for option in ('--asm-define', define)]
     sources = [HERE + '/wrap_driver.s']
     sources += run.library(work, *(source[4:-2] for source in core_sources(target, box)))
@@ -303,9 +315,9 @@ def build_6502(target, records, data, name, box=False, *defines):
     return work + '/test'
 
 
-def build_zx(box):
+def build_zx(box, fixed=False):
     """Build the Spectrum driver once; return the program and the address of all_done"""
-    work = os.path.join(OUT, 'box-zx' if box else 'wrap-zx')
+    work = os.path.join(OUT, ('box-zx' if box else 'wrap-zx') + ('-fixed' if fixed else ''))
     os.makedirs(work, exist_ok=True)
     for old in 'app.bin', 'app.map':
         if os.path.exists(f'{work}/{old}'):
@@ -314,7 +326,8 @@ def build_zx(box):
     sources += [f'{ROOT}/{source}' for source in core_sources('zx', box)]
     subprocess.run(['z88dk-z80asm', '-b', '-m', f'-r=0x{run_zx.ORG:04X}', '-D__SPECTRUM__',
                     '-DPF_TABLES=' + run.TABLES,
-                    *(['-DBOX'] if box else []), f'-I{ROOT}/src/z88dk', '-O.', '-o=app.bin']
+                    *(['-DBOX'] if box else []), *(['-DFIXED'] if fixed else []),
+                    f'-I{ROOT}/src/z88dk', '-O.', '-o=app.bin']
                    + sources, cwd=work, check=True)
     with open(work + '/app.bin', 'rb') as source:
         program = source.read()
@@ -324,11 +337,12 @@ def build_zx(box):
     return program, done
 
 
-def build_coco(box):
+def build_coco(box, fixed=False):
     """As run_coco.assemble(), with this driver; return the program.
     Paths are relative to ROOT, the only directory the defoogi container sees."""
     tool = [] if shutil.which('lwasm') else ['defoogi']
     directory = os.path.relpath(OUT, ROOT) + ('/box-coco' if box else '/wrap-coco')
+    directory += '-fixed' if fixed else ''
 
     def build(*command):
         subprocess.run(tool + list(command), cwd=ROOT, check=True)
@@ -340,7 +354,8 @@ def build_coco(box):
     for source in ['tests/coco_wrap_driver.asm'] + core_sources('coco', box):
         objects.append(f'{directory}/{os.path.splitext(os.path.basename(source))[0]}.o')
         build('lwasm', '--format=obj', '--pragma=forwardrefmax', '-Isrc/cmoc',
-              *(['-DBOX=1'] if box else []), *run_coco.TABLES, '-o', objects[-1], source)
+              *(['-DBOX=1'] if box else []), *(['-DSETFIXED=1'] if fixed else []),
+              *run_coco.TABLES, '-o', objects[-1], source)
     with open(f'{ROOT}/{directory}/test.link', 'w') as target:
         target.write(run_coco.LINK_SCRIPT)
     build('lwlink', '--format=decb', f'--script={directory}/test.link',
@@ -352,7 +367,7 @@ def build_coco(box):
     return program
 
 
-def execute(target, built, records, data, name, box):
+def execute(target, built, records, data, name, box, fixed=False):
     """Run a batch; return what the driver writes"""
     if target == 'zx':
         program, done = built
@@ -361,7 +376,7 @@ def execute(target, built, records, data, name, box):
         return re.sub(rb'\d+\n\Z', b'', output)             # less the cycle count
     if target == 'coco':
         return run_coco.emulate(built, binary(records, data, run_coco.BASE), name)
-    program = build_6502(target, records, data, name, box)
+    program = build_6502(target, records, data, name, box, fixed=fixed)
     return subprocess.run(['sim65', '-x', '2000000000', program],
                           capture_output=True, timeout=300).stdout
 
@@ -485,12 +500,12 @@ def check_boxes(target, font, cases, output):
 
 
 def random_batch(job):
-    target, batch, seed, built, box = job
-    font, data, cases = make_batch(target, batch, seed, box)
-    name = f"{'box' if box else 'wrap'}-{target}{batch}"
+    target, batch, seed, built, box, pitch = job
+    font, data, cases = make_batch(target, batch, seed, box, pitch)
+    name = f"{'box' if box else 'wrap'}-{target}{batch}" + (f'-fixed{pitch}' if pitch else '')
     try:
         records = list(map(box_bytes if box else case_bytes, cases))
-        output = execute(target, built, records, data, name, box)
+        output = execute(target, built, records, data, name, box, bool(pitch))
         bad = (check_boxes if box else check)(target, font, cases, output)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         bad = [(index, f'did not run: {type(error).__name__}') for index in range(len(cases))]
@@ -499,17 +514,18 @@ def random_batch(job):
     return len(cases), len(bad), lines
 
 
-def test(target, seed, box=False):
+def test(target, seed, box=False, fixed=False):
     """Run a target's batches and report; return True if all match"""
-    what = 'boxes' if box else 'wrapped texts'
+    what = ('boxes' if box else 'wrapped texts') + (' after pf_set_fixed' if fixed else '')
     try:
-        built = (build_zx(box) if target == 'zx' else
-                 build_coco(box) if target == 'coco' else None)
+        built = (build_zx(box, fixed) if target == 'zx' else
+                 build_coco(box, fixed) if target == 'coco' else None)
     except (subprocess.CalledProcessError, OSError) as error:
         print(f'{target}: FAIL, build of the {what}: {type(error).__name__}', flush=True)
         return False
     batches = COCO_BATCHES if target == 'coco' else BOX_BATCHES if box else BATCHES
-    jobs = [(target, batch, seed, built, box) for batch in range(batches)]
+    jobs = [(target, batch, seed, built, box, fixed and run.PITCHES[batch])
+            for batch in range(batches)]
     if target == 'coco':        # one XRoar at a time
         results = list(map(random_batch, jobs))
     else:
@@ -534,9 +550,10 @@ def timing():
     words = b'it was the best of times, it was the worst of times, it was the age of wisdom, '
     text = (words * 6)[:400]
 
-    def cycles(count, style):
+    def cycles(count, style, fixed=False):
         records = [case_bytes((100, 300, style, text))] * count
-        program = build_6502('atari', records, data, 'wrap-time', False, 'NOOUT=1')
+        program = build_6502('atari', records, data, 'wrap-time', False, 'NOOUT=1',
+                             fixed=fixed)
         output = subprocess.run(['sim65', '-c', '-x', '1000000000', program],
                                 capture_output=True, timeout=300).stdout
         return int(re.search(rb'(\d+) cycles', output)[1])
@@ -546,6 +563,13 @@ def timing():
         look = '' if style & PLAIN else ', bold italic'
         print(f'{name:14} {each:5.0f} cycles a character, {CLOCK / each:6.0f} a second '
               f"({len(text)} characters, width 300{look}; no output, the driver's loop included)")
+    font['w'] = [6] * 96
+    font['rows'] = [[rnd.getrandbits(6) for _ in range(96)] for _ in range(9)]
+    data = bytes(run.font_bytes(font))
+    for fixed in (False, True):
+        each = (cycles(21, PLAIN, fixed) - cycles(1, PLAIN, fixed)) / 20 / len(text)
+        print(f"pf_wrap{' after pf_set_fixed' if fixed else ''}: {each:.0f} cycles a character, "
+              'all glyphs 6 wide')
 
 
 def main():
@@ -561,6 +585,10 @@ def main():
     for target in targets:
         if target in BOX_TARGETS:
             good = test(target, seed, box=True) and good
+    for target in targets:
+        good = test(target, seed, fixed=True) and good
+        if target in BOX_TARGETS:
+            good = test(target, seed, box=True, fixed=True) and good
     if 'atari' in targets:
         try:
             timing()

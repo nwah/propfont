@@ -3,7 +3,7 @@ with an object file that gives its addresses to the ca65 drivers.
 MADS is mads on PATH, or what the environment variable MADS says."""
 import os, subprocess
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CODE, BSS, DRIVER = 0x0200, 0x1400, 0x2700
+CODE, BSS, DRIVER = 0x0200, 0x1500, 0x2800
 MODES = 0x0200, 0x2200, 0x3A00        # with PF_ALL, PF_GR15 or PF_GR8: more code and variables
 FILES = 'propfont', 'pf_charset', 'pf_style', 'pf_wrap', 'pf_box'
 ZERO_PAGE = 'pf_ptr', 'pf_str', 'pf_x', 'pf_y'

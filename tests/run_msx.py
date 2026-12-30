@@ -96,13 +96,15 @@ def styled_height(n, plain):
     missing = [h for h in range(1, 17) if h not in plain]
     return (missing + random.Random(SEED).sample(plain, STYLED_BATCHES))[n]
 
-def make_batch(n, base=BASE, most=MOST, styling=False):
+def make_batch(n, base=BASE, most=MOST, styling=False, pitch=0):
     heights = random.Random(SEED).sample(range(1, 17), BATCHES)
     height = styled_height(n, heights) if styling else heights[n]
-    rnd.seed(SEED * 1000 + n + 500 * styling)
+    rnd.seed(SEED * 1000 + n + 500 * styling + 250 * bool(pitch))
     wide = bool(n & 1)
     f = run.font(height, rnd.choice([1, 32, 65]), rnd.choice([40, 96, 191]), wide)
+    if pitch: f = run.fixed_font(height, rnd.choice([1, 32, 65]), pitch)     # for pf_set_fixed
     data, cases = columns(bytes(run.font_bytes(f))), make_cases(f)
+    if pitch: cases = [c[:7] + (run.inside(f, c[7]),) for c in cases]
     while len(serialise(cases, data, base)) > most:   # shorten the longest text, then drop cases
         i = max(range(len(cases)), key=lambda i: len(cases[i][7]))
         if len(cases[i][7]) > 20:

@@ -7,6 +7,7 @@ PF_WRAP_CORE equ 1
 pf_i_first      IMPORT
 pf_i_count      IMPORT
 pf_i_gwidth     IMPORT
+pf_i_pitch      IMPORT
 pf_wrap         EXPORT
 pf_i_wrap_extra EXPORT
 
@@ -18,6 +19,7 @@ bline   rmb     2               ; and its place in the buffer
 room    rmb     1               ; left in the buffer
 gap     rmb     1               ; not 0 in a run of spaces
 some    rmb     1               ; not 0 after anything else
+least   rmb     1               ; in fixed pitch: the room left when the width is full
         ENDSECTION
 
         SECTION code
@@ -34,10 +36,19 @@ pf_wrap pshs    u,y
         std     >btext
         std     >gap            ; and some
         lda     ,x
-        bne     wr_next
+        bne     wr_start
         sta     ,u
         clrb
         puls    u,y,pc
+
+wr_start
+        pshs    x
+        jsr     >pf_i_pitch
+        puls    x
+        tstb
+        beq     wr_next
+        addb    >extra
+        lbcc    wr_fixed        ; else too wide for that
 
 wr_next ldb     ,x
         beq     wr_end
@@ -98,4 +109,51 @@ wr_skip ldb     ,x+
         leax    -1,x
 wr_rest tfr     x,d
         puls    u,y,pc
+
+* All glyphs have the same width, B: divide, and count characters instead of adding up widths
+wr_fixed
+        clra
+        pshs    d
+        lda     >room
+        sta     >least
+        ldd     >width
+wr_divide
+        subd    ,s
+        blo     wr_divided
+        dec     >least
+        bne     wr_divide
+wr_divided
+        leas    2,s
+
+wr_fnext
+        ldb     ,x
+        beq     wr_end
+        cmpb    #PF_NEWLINE
+        beq     wr_end
+        cmpb    #32
+        beq     wr_fspace
+        lda     >room
+        beq     wr_full
+        deca
+        sta     >room
+        stb     ,u
+        cmpa    >least
+        blo     wr_full
+        clr     >gap
+        stb     >some
+        leax    1,x
+        leau    1,u
+        bra     wr_fnext
+wr_fspace                       ; spaces can go over the edge
+        tst     >gap
+        bne     wr_fgap
+        inc     >gap
+        stx     >btext
+        stu     >bline
+wr_fgap tst     >room
+        beq     wr_full
+        dec     >room
+        stb     ,u+
+        leax    1,x
+        bra     wr_fnext
         ENDSECTION

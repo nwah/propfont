@@ -44,6 +44,10 @@ fill:   sta (q),y
         dex
         bne fill
         jsr pf_init
+.ifdef FIXED
+        lda #1
+        jsr pf_set_fixed
+.endif
         lda cases
         sta pf_ptr
         lda cases+1

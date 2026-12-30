@@ -64,6 +64,7 @@ pf_set_mode     EXPORT
 pf_set_clip     EXPORT
 pf_draw         EXPORT
 pf_text_width   EXPORT
+pf_set_fixed    EXPORT
         IFDEF PF_MULTI
 pf_set_graphics EXPORT
 pf_set_colors   EXPORT
@@ -75,6 +76,7 @@ pf_clip_b       EXPORT
 
 * What pf_style.asm and pf_wrap.asm need to know
 pf_i_gwidth     EXPORT
+pf_i_pitch      EXPORT
 pf_i_height     EXPORT
 pf_i_dpage      EXPORT
 pf_i_glyphs     EXPORT
@@ -98,6 +100,7 @@ height  rmb     1
 modeofs rmb     2               ; the mode's part of entries
 rcol    rmb     1               ; last column of the clip rectangle, and its mask
 rmask   rmb     1
+fixed   rmb     1               ; not 0: all glyphs have the same width
 pf_i_dpage
 dpage   rmb     1               ; page of the direct page
 work    rmb     WORK+255        ; used from the first page boundary
@@ -134,6 +137,7 @@ in_more lda     -256,u
         ENDC
 
         clr     >count+1        ; no font
+        clr     >fixed
         IFDEF PF_MULTI
         ldb     #PF_COPY
         stb     >mode
@@ -270,7 +274,28 @@ sf_narrow
 
 * ---------------------------------------------------------------- measure
 
+pf_set_fixed
+        stb     >fixed
+        rts
+
+* B = the width of all glyphs, that of the space; or 0 if they can differ, or there is no space
+* to tell. Destroys A and X.
+pf_i_pitch
+pitch   ldb     >fixed
+        beq     pi_done
+        ldb     #32
+        subb    >first+1
+        cmpb    >count+1
+        blo     gwidth
+        clrb
+pi_done rts
+
 pf_text_width
+        pshs    x
+        bsr     pitch
+        puls    x
+        tstb
+        bne     tw_fixed
         pshs    u,y
         tfr     x,u
         ldy     #0
@@ -284,6 +309,25 @@ tw_next ldb     ,u+
         bra     tw_next
 tw_done tfr     y,d
         puls    u,y,pc
+
+tw_fixed
+        pshs    b,x             ; the length times B
+tw_count
+        lda     ,x+
+        bne     tw_count
+        leax    -1,x
+        tfr     x,d
+        subd    1,s
+        std     1,s
+        ldb     ,s
+        mul                     ; its high byte's part
+        pshs    b
+        lda     3,s
+        ldb     1,s
+        mul
+        adda    ,s
+        leas    4,s
+        rts
 
 * B = glyph -> D = its whole width. Destroys X.
 pf_i_gwidth

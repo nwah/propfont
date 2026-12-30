@@ -260,6 +260,7 @@ the same names; how to call them is [below](#from-assembly).
   - [`pf_set_mode`](#pf_set_mode): set the drawing mode
   - [`pf_set_clip`](#pf_set_clip): set the clip rectangle
 - [Measuring](#measuring)
+  - [`pf_set_fixed`](#pf_set_fixed): measure and wrap faster in a fixed-width font
   - [`pf_text_width`](#pf_text_width): get the width of a string
   - [`pf_line`](#pf_line): get the address of a screen line (Atari, Apple II, C64 and CoCo)
 - [Text styles](#text-styles) (optional)
@@ -467,6 +468,25 @@ pf_draw((PF_SCREEN_WIDTH - pf_text_width(text)) / 2, y, text);
 
 Nothing is drawn by measuring, and the clip rectangle doesn't matter.
 
+<a id="pf_set_fixed"></a>
+
+```c
+void pf_set_fixed(unsigned char fixed);
+```
+
+`pf_set_fixed(1)` says that all glyphs of the font have the same width. Then `pf_text_width`
+multiplies the text's length by the width of the space, and [wrapping](#text-wrapping) counts
+characters, without looking each one up. `pf_set_fixed(0)`, as after `pf_init`, is for all other fonts.
+
+- It changes nothing about drawing: characters are as wide as the font says.
+- It stays when you change the font, so call it again with 0 for a proportional one.
+- Every character counts, so use only those that are in the font. Otherwise they are skipped.
+- In a font without a space it does nothing.
+- Measuring 40 characters takes about 710 cycles instead of 1,870 on the Atari, 1,280 T-states instead
+  of 5,340 on the ZX Spectrum and 570 cycles instead of 2,650 on the CoCo. A few characters take
+  a little longer than without it. Wrapping takes a quarter less time on the Atari, and about half
+  as long on the others, but more for lines of only a few characters.
+
 <a id="pf_line"></a>
 
 ```c
@@ -567,7 +587,7 @@ took, so the next thing goes at `y + pf_lines * spacing`.
 - The box's background isn't cleared: only the lines are drawn, in the current mode.
 - A line has at most 127 characters. An outline takes a row more above and below the box.
 - Wrapping takes about 154 cycles a character on the Atari, next to about 390 for drawing it.
-- `pf_wrap` takes about 180 bytes, and `pf_draw_box` 100-160 more and a 128-byte buffer. The styled
+- `pf_wrap` takes about 270 bytes, and `pf_draw_box` 100-160 more and a 128-byte buffer. The styled
   ones take 30-50 bytes each, and the style module.
 
 `make test-wrap` compares both with a model, on all machines but the MSX, Adam (which share the
@@ -590,6 +610,7 @@ not tested on the Apple II and C64, which share the Atari's code.
 | `pf_set_colors` | A = text * 16 + background (Atari) | D = text, E = background (MSX) |
 | `pf_set_mode` | A = mode | A = mode |
 | `pf_set_clip` | the `pf_clip_` variables | the `pf_clip_` variables |
+| `pf_set_fixed` | A = 1 or 0 | A = 1 or 0 |
 | `pf_text_width` | `pf_str` = text; returns A (low), X (high) | HL = text; returns HL |
 | `pf_line` | A = line; returns A (low), X (high) | – |
 
@@ -1262,7 +1283,7 @@ pf_draw(8, 8, "Hello");
 - The code has absolute addresses, so don't load the program with an offset (`LOADM"X",n`).
 - From assembly, include `src/cmoc/propfont.inc` and assemble with
   `lwasm --format=obj`. Parameters are in registers: for `pf_draw`, D = x, Y = y and
-  X = text. Routines keep Y, U, S and DP.
+  X = text, and for `pf_set_fixed`, B = 1 or 0. Routines keep Y, U, S and DP.
 - `pf_draw` uses its own direct page with interrupts on. BASIC's interrupt handlers set DP
   themselves; if you write your own, it must not count on DP being 0.
 

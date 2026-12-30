@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draw random strings with the CoCo library in XRoar and compare the whole screen with a
-plain model; then time typical text. Then the same for the styled text of pf_style.
+plain model; then time typical text. Then the same for the styled text of pf_style,
+and both after pf_set_fixed.
 Usage: run_coco.py [--styled] [--tables=0] [seed]
 (--styled: only the styled part; --tables=0: without the shift tables)"""
 import contextlib
@@ -70,13 +71,13 @@ def segments(binary):
     return found, binary[at:]
 
 
-def assemble(styling=False):
+def assemble(styling=False, fixed=False):
     """Build the driver and the library once; return the program.
     Paths are relative to ROOT, the only directory the defoogi container sees."""
     tool = [] if shutil.which('lwasm') else ['defoogi']
-    directory = BUILD + '-styled' if styling else BUILD
+    directory = BUILD + ('-styled' if styling else '') + ('-fixed' if fixed else '')
     sources = SOURCES + (STYLE_SOURCE,) if styling else SOURCES
-    defines = ['-DSTYLED=1'] if styling else []
+    defines = (['-DSTYLED=1'] if styling else []) + (['-DSETFIXED=1'] if fixed else [])
 
     def build(*command):
         subprocess.run(tool + list(command), cwd=ROOT, check=True)
@@ -183,10 +184,11 @@ def check(cases, font, output):
 
 
 def random_batch(job):
-    batch, program, styling = job
-    font, wide, cases, data = run_msx.make_batch(batch, BASE, MOST, styling)
+    batch, program, styling, pitch = job
+    font, wide, cases, data = run_msx.make_batch(batch, BASE, MOST, styling, pitch)
     with emulator_lock:
-        output = emulate(program, data, f'coco-s{batch}' if styling else f'coco{batch}')
+        output = emulate(program, data, ('coco-s' if styling else 'coco') + str(batch)
+                         + (f'-fixed{pitch}' if pitch else ''))
     bad, boot = check(cases, font, output)
     label = f's{batch}' if styling else batch
     lines = []
@@ -244,29 +246,32 @@ def timing(program, boot, styling=False):
     report('COPY', 1, text[:20], font(9, [12] * 96), '12 pixels wide, 9 rows, 20 characters')
 
 
-def drawings(styling, batches):
+def drawings(styling, batches, fixed=False):
     """Build, run the batches and time; return the number of wrong drawings"""
-    program = assemble(styling)
+    program = assemble(styling, fixed)
     with Pool(4, set_lock, (Lock(),)) as pool:
         results = pool.map(random_batch,
-                           [(batch, program, styling) for batch in range(batches)])
+                           [(batch, program, styling, fixed and run.PITCHES[batch]) for batch in range(batches)])
     for result in results:
         for line in result[2]:
             print(line)
     total, wrong = (sum(result[i] for result in results) for i in range(2))
     kind = 'styled' if styling else 'random'
-    print(f'{total - wrong} of {total} {kind} drawings match the model', flush=True)
+    print(f'{total - wrong} of {total} {kind} drawings{" after pf_set_fixed" if fixed else ""} match the model', flush=True)
     boots = {result[3] for result in results if result[3] is not None}
     if len(boots) != 1:
         print(f'FAIL: cannot tell how many bytes come before the driver\'s: {sorted(boots)}')
         sys.exit(1)
-    timing(program, boots.pop(), styling)
+    if not fixed:
+        timing(program, boots.pop(), styling)
     return wrong
 
 
 def main():
     wrong = 0 if run.STYLED_ONLY else drawings(False, BATCHES)
     wrong += drawings(True, STYLED_BATCHES)
+    for styling in [True] if run.STYLED_ONLY else [False, True]:
+        wrong += drawings(styling, 4, True)
     sys.exit(wrong > 0)
 
 

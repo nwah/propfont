@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Draw random strings with the library in sim65 and compare every pixel with a
-plain model; then time typical text. Then the same for the styled text of pf_style.
+plain model; then time typical text. Then the same for the styled text of pf_style, and
+both for fonts with one width, after pf_set_fixed.
 Usage: run.py [--mads] [--styled] [--tables=K] [seed]   (--styled: only the styled part;
 --mads: the version for MADS, not cc65; --tables: PF_TABLES, 4, 2 or 0)"""
 import os, random, re, subprocess, sys
@@ -17,6 +18,7 @@ STYLED_ONLY = '--styled' in sys.argv
 ARGS = [a for a in sys.argv[1:] if a not in ('--styled', '--mads', '--tables=' + TABLES)]
 SEED = int(ARGS[0]) if ARGS else 1
 BOLD, ITALIC, UNDERLINE, STRIKE, OUTLINE, DIM = 1, 2, 4, 8, 16, 32
+PITCHES = 8, 6, 7, 12, 5, 1, 16, 9     # widths of fonts for pf_set_fixed, a batch each
 rnd = random.Random(SEED)
 
 def font(height, first, count, wide=False):
@@ -29,6 +31,16 @@ def font(height, first, count, wide=False):
                 widths[g] = w; extra += (w - 1) // 8
     rows = [[rnd.getrandbits(w) if w else 0 for w in widths] for _ in range(height)]
     return dict(h=height, first=first, count=count, w=widths, rows=rows)
+
+def fixed_font(height, first, pitch):
+    """All glyphs of one width"""
+    count = 96 if pitch > 8 else 191
+    return dict(h=height, first=first, count=count, w=[pitch] * count,
+                rows=[[rnd.getrandbits(pitch) for _ in range(count)] for _ in range(height)])
+
+def inside(f, text):
+    """Only the characters that are in the font, as pf_set_fixed needs"""
+    return bytes(c for c in text if 0 <= c - f['first'] < f['count'])
 
 def font_bytes(f):
     """Old format, or the wide one if any glyph is over 8 pixels. A row is an
@@ -116,7 +128,7 @@ def model(case, fonts):
         total += f['w'][g]
     return bytes(scr) + bytes([total & 255, total >> 8])
 
-def build(cases, fonts, fill, name, styling=False):
+def build(cases, fonts, fill, name, styling=False, fixed=False):
     w = lambda v: '%d,%d' % (v & 255, v >> 8 & 255)
     s = ['cases:']
     for i, (m, l, r, t, b, fi, x, y, text) in enumerate(cases):
@@ -131,6 +143,7 @@ def build(cases, fonts, fill, name, styling=False):
     open(d + '/cases.inc', 'w').write('\n'.join(s) + '\n')
     extra = ['--asm-define', 'PF_TABLES=' + TABLES]
     if styling: extra += ['--asm-define', 'STYLED=1']
+    if fixed: extra += ['--asm-define', 'FIXED=1']
     sources = ['cc65/propfont'] + (['cc65/pf_style'] if styling else [])
     subprocess.run(['cl65', '-t', 'sim6502', '-o', d + '/t', '--asm-include-dir', d,
                     '--asm-include-dir', root + '/src/cc65', '--asm-define', '__ATARI__=1', '--asm-define', f'LINES={LINES}',
@@ -138,11 +151,13 @@ def build(cases, fonts, fill, name, styling=False):
                     *extra, here + '/driver.s', *library(d, *sources)], check=True, cwd=d)
     return subprocess.run(['sim65', '-c', '-x', '100000000', d + '/t'], capture_output=True).stdout
 
-def random_batch(n, styling=False):
-    rnd.seed(SEED * 1000 + n + 500 * styling)
+def random_batch(n, styling=False, pitch=0):
+    rnd.seed(SEED * 1000 + n + 500 * styling + 250 * bool(pitch))
     heights = styled_heights(n, 4) if styling else rnd.sample(range(1, 17), 4)
     fonts = [font(h, rnd.choice([1, 32, 65]), rnd.choice([40, 96, 191]), rnd.random() < .5)
              for h in heights]
+    if pitch:                   # without a space in the font, it is measured as usual
+        fonts = [fixed_font(h, rnd.choice([1, 32, 65]), pitch) for h in heights]
     cases = []
     for i in range(48):
         f = rnd.randrange(4)
@@ -160,12 +175,14 @@ def random_batch(n, styling=False):
             l, r, t, b = 0, W, 0, LINES
             x = rnd.choice([rnd.randrange(-60, 1), rnd.randrange(W - 60, W + 4)])
             y = rnd.randrange(0, LINES - d['h'])
+        if pitch: text = inside(fonts[f], text)
         cases.append((rnd.randrange(5), l, r, t, b, f, x, y, text))
     if styling: cases = restyle(cases)
-    got = build(cases, fonts, 1, f's{n}' if styling else f'b{n}', styling); size = LINES * 40 + 2
+    name = f"{'s' if styling else 'b'}{n}" + (f'-fixed{pitch}' if pitch else '')
+    got = build(cases, fonts, 1, name, styling, bool(pitch)); size = LINES * 40 + 2
     bad = [i for i, c in enumerate(cases) if got[i*size:(i+1)*size] != model(c, fonts)]
     for i in bad[:3]:
-        print('FAIL batch', f's{n}' if styling else n, 'case', i, (cases[i][0] & 7,) + cases[i][1:8],
+        print('FAIL batch', name, 'case', i, (cases[i][0] & 7,) + cases[i][1:8],
               len(cases[i][8]), 'chars', f'style {cases[i][0] >> 3}' if styling else '')
     return len(cases), len(bad)
 
@@ -229,11 +246,11 @@ def timing(styling=False):
     print(f'COPY    {per_character(1, text[:26], wide):5.0f} cycles a 12-pixel character '
           '(wide font, 9 rows, 26 characters)')
 
-def drawings(styling, batches):
+def drawings(styling, batches, fixed=False):
     with Pool(4) as pool:
-        results = pool.starmap(random_batch, [(n, styling) for n in range(batches)])
+        results = pool.starmap(random_batch, [(n, styling, fixed and PITCHES[n]) for n in range(batches)])
     n, bad = map(sum, zip(*results))
-    print(f"{n - bad} of {n} {'styled' if styling else 'random'} drawings match the model",
+    print(f"{n - bad} of {n} {'styled' if styling else 'random'} drawings{' after pf_set_fixed' if fixed else ''} match the model",
           flush=True)
     return bad
 
@@ -245,4 +262,6 @@ if __name__ == '__main__':
         timing()
     bad += drawings(True, 6)
     timing(True)
+    if not STYLED_ONLY: bad += drawings(False, 8, True)
+    bad += drawings(True, 8, True)
     sys.exit(bad > 0 or not good)

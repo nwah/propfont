@@ -3,7 +3,7 @@
     INCLUDE "propfont.inc"
     INCLUDE "pf_modes.inc"
     PUBLIC _pf_init, _pf_set_screen, _pf_set_font, _pf_set_mode, _pf_set_clip
-    PUBLIC _pf_draw, _pf_text_width
+    PUBLIC _pf_draw, _pf_text_width, _pf_set_fixed
 
     defc _pf_init       = pf_init
     defc _pf_set_screen = pf_set_screen
@@ -13,6 +13,10 @@
 _pf_set_mode:
     ld a,l
     jp pf_set_mode
+
+_pf_set_fixed:
+    ld a,l
+    jp pf_set_fixed
 
 _pf_set_clip:
     pop hl

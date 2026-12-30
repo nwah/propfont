@@ -37,6 +37,10 @@ void __fastcall__ pf_set_screen(void *screen);
 unsigned char* __fastcall__ pf_line(unsigned char y);
 /* Atari: a .pf font. C64: the same, in PETSCII order, made by tools/pfpet.py. Apple II: a .pf7 font, made from a .pf by tools/pf7.py */
 void __fastcall__ pf_set_font(const void *font);
+/* 1: all glyphs of the font have the same width, so measuring and wrapping can be faster. They take
+   the space's, and count every character: use only those in the font. 0, as after pf_init: they
+   can differ. Drawing is the same. */
+void __fastcall__ pf_set_fixed(unsigned char fixed);
 void __fastcall__ pf_set_mode(unsigned char mode);
 /* Right and bottom are exclusive. The rectangle must lie on the screen. */
 void __fastcall__ pf_set_clip(unsigned left, unsigned char top,

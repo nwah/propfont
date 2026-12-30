@@ -31,6 +31,9 @@
 ;       pf_line                 ; A = line, from 0 -> A/X = its address
 ;       pf_set_font             ; pf_ptr = font
 ;       pf_set_mode             ; A = PF_*
+;       pf_set_fixed            ; A = 1: all glyphs of the font have the same width, so measuring
+;                               ; and wrapping don't look each up. 0, as after pf_init: they can
+;                               ; differ
 ;       pf_set_clip             ; uses pf_clip_l/r (words, right exclusive), pf_clip_t/b (bytes)
 ;       pf_draw                 ; pf_x, pf_y (signed words) = top left, pf_str = text, 0-ended
 ;       pf_text_width           ; pf_str = text -> A/X = width in pixels
@@ -167,6 +170,7 @@ edge1   = edge0+1
         sta height
         lda #0
         sta count
+        sta fixed
         sta pf_clip_l
         sta pf_clip_l+1
         sta pf_clip_t
@@ -353,7 +357,35 @@ sm_mode
         ldx pf_ptr+1
         rts
 
+        .def :pf_set_fixed = *
+        sta fixed
+        rts
+
+; A = the width of all glyphs, that of the space; or 0 (and Z set) if they can differ, or there
+; is no space to tell. Destroys tmp.
+pitch   lda fixed
+        beq pi_done
+        lda #32
+        sec
+        sbc first
+        cmp count
+        bcs pi_none
+        tay
+        lda width+1
+        sta tmp
+        lda width+2
+        sta tmp+1
+        lda (tmp),y
+        bpl pi_done
+        jsr wide_width
+        tay                     ; for Z
+pi_done rts
+pi_none lda #0
+        rts
+
         .def :pf_text_width = *
+        jsr pitch
+        bne tw_fixed
         lda #0
         sta tmp
         sta tmp+1
@@ -381,6 +413,38 @@ tw_skip iny
 tw_done lda tmp
         ldx tmp+1
         rts
+
+tw_fixed                        ; the length times A
+        sta keep
+        ldy #0
+        sty tmp
+        sty tmp+1
+        ldx #0                  ; X:Y = the length
+tw_count
+        lda (pf_str),y
+        beq tw_times
+        iny
+        bne tw_count
+        inc pf_str+1
+        inx
+        bne tw_count            ; always
+tw_times
+        sty pf_str
+        stx pf_str+1
+tw_bit  lsr keep
+        bcc @+
+        lda pf_str
+        clc
+        adc tmp
+        sta tmp
+        lda pf_str+1
+        adc tmp+1
+        sta tmp+1
+@       asl pf_str
+        rol pf_str+1
+        lda keep
+        bne tw_bit
+        beq tw_done             ; always
 
 ; A = width byte of a wide glyph (128 + 8 + extra piece) -> A = its whole width.
 ; Keeps Y.
@@ -1322,6 +1386,7 @@ height  .ds 1
 first   .ds 1
 count   .ds 1
 mode    .ds 1
+fixed   .ds 1                   ; not 0: all glyphs have the same width
         .if PF_COLOR && PF_MONO
 bits    .ds 1                   ; 0, or 1 in the modes with 2 bits a pixel
         .endif
