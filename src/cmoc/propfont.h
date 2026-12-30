@@ -3,10 +3,10 @@
 #ifndef PROPFONT_H
 #define PROPFONT_H
 
-#define PF_VERSION        "0.4.0"
+#define PF_VERSION        "0.4.1"
 #define PF_VERSION_MAJOR  0
 #define PF_VERSION_MINOR  4
-#define PF_VERSION_PATCH  0
+#define PF_VERSION_PATCH  1
 
 #define PF_SCREEN_WIDTH   256
 #define PF_SCREEN_HEIGHT  192

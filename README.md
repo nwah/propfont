@@ -629,7 +629,7 @@ On the CoCo, see [its section](#coco). The Atari's routines are the same in cc65
 
 ### Version
 
-This is version 0.4.0. The API may still change before 1.0. Each header has it as
+This is version 0.4.1. The API may still change before 1.0. Each header has it as
 `PF_VERSION_MAJOR`, `PF_VERSION_MINOR` and `PF_VERSION_PATCH`, and in C also as the
 string `PF_VERSION`. `make version` prints it, and checks that the headers agree.
 
