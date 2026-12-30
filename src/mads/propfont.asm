@@ -42,8 +42,8 @@
 ; .local blocks (pf, pf_st, pf_ch, pf_wr, pf_bx), out of the way of your labels.
 
 PF_VERSION_MAJOR = 0
-PF_VERSION_MINOR = 3
-PF_VERSION_PATCH = 2
+PF_VERSION_MINOR = 4
+PF_VERSION_PATCH = 0
 
 PF_SCREEN_WIDTH  = 320
 PF_SCREEN_HEIGHT = 192

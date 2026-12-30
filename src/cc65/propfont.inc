@@ -4,8 +4,8 @@
 ; Every routine destroys A, X and Y. Set the zero-page parameters, then JSR.
 
 PF_VERSION_MAJOR = 0
-PF_VERSION_MINOR = 3
-PF_VERSION_PATCH = 2
+PF_VERSION_MINOR = 4
+PF_VERSION_PATCH = 0
 
 .if .defined(__ATARI__)
 PF_SCREEN_WIDTH  = 320
