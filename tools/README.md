@@ -8,6 +8,7 @@ Python 3 scripts that make fonts for propfont.
 | [`fixed2pf.py`](#fixed2pfpy) | Fixed-width 8-bit fonts to proportional `.pf` | – |
 | [`font2pf.py`](#font2pfpy) | TrueType and OpenType fonts to `.pf` | Pillow 10.1 or later |
 | [`bdf2pf.py`](#bdf2pfpy) | BDF bitmap fonts, such as the X Window System's, to `.pf` | Pillow 10.1 or later |
+| [`pfstyle.py`](#pfstylepy) | `.pf` to a bold, italic, underlined, struck through, outlined or dim `.pf` | – |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
 | [`pfpet.py`](#pfpetpy) | `.pf` to PETSCII order, for the C64 | – |
 | [`pfcol.py`](#pf7py-and-pfcolpy) | `.pf` to `.pfc`, for the MSX, ZX Spectrum, Adam and CoCo | – |
@@ -206,6 +207,38 @@ A character that isn't in the font gets a warning.
 
 `x11fonts.sh` uses it to make the fonts in [`fonts/proportional`](../fonts/proportional/README.md) and
 Courier in [`fonts/mono`](../fonts/mono/README.md) from the X Window System's packages.
+
+## pfstyle.py
+
+    python3 tools/pfstyle.py [styles] IN.pf OUT.pf
+
+Draws the library's [text styles](../README.md#text-styles) into a font. `pf_draw` then draws styled text as fast as
+plain text, which is 4 to 7 times as fast as `pf_draw_styled`, and the program doesn't need the style module.
+
+| Option | Style | Differences from `pf_draw_styled` |
+|---|---|---|
+| `--bold` | `PF_BOLD` | none |
+| `--italic` | `PF_ITALIC` | looser: many letters are 1-3 pixels wider, as they can't lean over the next one. A real italic font looks better |
+| `--underline` | `PF_UNDERLINE` | a solid line, as dots wouldn't line up from letter to letter |
+| `--strike` | `PF_STRIKE` | none |
+| `--outline` | `PF_OUTLINE` | letters without a blank column at their right are 1 pixel wider |
+| `--dim` | `PF_DIM` | the dots line up in each letter, not with the screen |
+
+Use several for a font with all of them:
+
+    python3 tools/pfstyle.py --bold --italic Geneva-9.pf Geneva-9-BoldItalic.pf
+
+- Do it before `pf7.py`, `pfcol.py` or `pfpet.py`.
+- An outlined font is 2 rows higher, in fonts of up to 14 rows. To keep the baseline, draw it at `y - 1`.
+- A fixed-width font stays one, as wide as its widest letter gets. Digits that had the same width still do.
+- Each style is a whole font in memory. For two or more, the style module is usually smaller.
+- Styled letters over 8 pixels wide take an extra piece each. If there are too many, there is no font, only a message.
+  That can also happen later in `pf7.py` or `pfpet.py`, with large fonts in several styles.
+
+**On NTSC screens**, thin strokes turn into colors in GRAPHICS 8 on the Atari, hi-res on the Apple II and PMODE 4 on the
+CoCo, where two pixels are as wide as one cycle of the color signal. `--bold` makes them 2 pixels wide, and nearly
+white. Don't use it for that on fonts that have such strokes already, like the Atari's own: 3 pixels bring the
+colors back.
 
 ## pf7.py and pfcol.py
 

@@ -115,6 +115,7 @@ Get a font as a `.pf` file, then convert it if your machine needs it:
    - `tools/font2pf.py` renders them from TrueType and OpenType fonts, at the size you give in. [See details](tools/README.md)
    - `tools/bdf2pf.py` converts BDF bitmap fonts. [See details](tools/README.md#bdf2pfpy)
    - With `--fixed`, these four give all characters the same width. [See details](tools/README.md#fixed-width-fonts)
+   - `tools/pfstyle.py` makes a bold, italic, underlined, struck through, outlined or dim font from any `.pf`. [See details](tools/README.md#pfstylepy)
 
 2. **Convert it for your machine:**
 
@@ -178,6 +179,9 @@ x = put(x, y, PF_UNDERLINE, "a link");
 machines, however many styles you use. That is about as much as one more 11-row font. So if you
 only need bold, a bold font takes about the same memory and draws 5 times as fast; for two or more
 styles, the module is smaller. Programs that don't use it don't grow.
+
+[`tools/pfstyle.py`](tools/README.md#pfstylepy) makes such a font from yours, in any of the styles, so that
+you can draw it with plain `pf_draw`.
 
 To see what the styles do to your font, as in the screenshot (narrow fonts fit best):
 

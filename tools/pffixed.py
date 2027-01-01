@@ -39,13 +39,19 @@ def ink_extent(width, rows):
     return width - ink.bit_length(), width - (ink & -ink).bit_length() + 1
 
 
-def common_shift(glyphs, extents, width):
-    """The columns to move every glyph by, or None if the font isn't already fixed-width."""
+def common_width(glyphs):
+    """The width that at least 3/4 of the glyphs with a width share, or None."""
     sizes = Counter(size for size, _ in glyphs if size)
     if not sizes:
         return None
     common, number = sizes.most_common(1)[0]
-    if number * 4 < sum(sizes.values()) * 3:
+    return common if number * 4 >= sum(sizes.values()) * 3 else None
+
+
+def common_shift(glyphs, extents, width):
+    """The columns to move every glyph by, or None if the font isn't already fixed-width."""
+    common = common_width(glyphs)
+    if common is None:
         return None
     inked = [extent for (size, _), extent in zip(glyphs, extents) if size == common and extent]
     if common == width or not inked:
@@ -55,27 +61,45 @@ def common_shift(glyphs, extents, width):
     return (width - (right - left)) // 2 - left
 
 
-def encode(height, first, ascent, width, glyphs):
-    """The .pf data for glyphs that are rows of `width` pixels, or None if not in the font."""
+def encode(height, first, ascent, glyphs, share=False):
+    """The .pf data for glyphs that are (width, rows as ints), or None if not in the font.
+
+    With share, identical extra pieces are stored once.
+    """
     count = len(glyphs)
-    wide = width > 8
-    extra = sum(rows is not None for rows in glyphs) if wide else 0
+    widths, columns, extra_widths, extra_columns = [], [], [], []
+    shared = {}                     # (width byte, column) of an extra piece: its number
+    for glyph in glyphs:
+        if glyph is None:
+            widths.append(0)
+            columns.append(bytes(height))
+            continue
+        width, rows = glyph
+        if width > 255:
+            code = (first + len(widths)) & 255
+            name = repr(chr(code)) if 32 <= code < 127 else f"${code:02X}"
+            raise FontError(f"{name} is {width} pixels wide, at most 255")
+        pieces = max(1, (width + 7) // 8)
+        aligned = [row << pieces * 8 - width for row in rows]
+        size = width - 8 * (pieces - 1)
+        # last piece first, as each one's width byte names the piece after it
+        for piece in range(pieces - 1, -1, -1):
+            column = bytes(row >> 8 * (pieces - 1 - piece) & 255 for row in aligned)
+            if not piece:
+                widths.append(size)
+                columns.append(column)
+                break
+            key = size, column
+            number = shared.get(key) if share else None
+            if number is None:
+                number = shared[key] = len(extra_widths)
+                extra_widths.append(size)
+                extra_columns.append(column)
+            size = 136 + number
+    extra = len(extra_widths)
     most = min(113, 255 - count)
     if extra > most:
         raise FontError(f"too many wide glyphs: {extra} extra pieces, at most {most}")
-    widths, columns, extra_widths, extra_columns = [], [], [], []
-    for rows in glyphs:
-        if rows is None:
-            widths.append(0)
-            columns.append(bytes(height))
-        elif wide:
-            widths.append(136 + len(extra_widths))
-            columns.append(bytes(row >> width - 8 for row in rows))
-            extra_widths.append(width - 8)
-            extra_columns.append(bytes(row << 16 - width & 255 for row in rows))
-        else:
-            widths.append(width)
-            columns.append(bytes(row << 8 - width for row in rows))
     header = [height | (128 if extra else 0), first, count, ascent] + [extra] * bool(extra)
     lines = b"".join(bytes(line) for line in zip(*columns, *extra_columns))
     return bytes(header + widths + extra_widths) + lines
@@ -104,7 +128,7 @@ def make_fixed(data, width=8):
         if not size:
             placed.append(None)
         elif not extent:
-            placed.append([0] * height)
+            placed.append((width, [0] * height))
         else:
             left, right = extent
             ink_width = right - left
@@ -112,8 +136,8 @@ def make_fixed(data, width=8):
                 at = (width - ink_width) // 2
             else:
                 at = min(max(left + shift, 0), width - ink_width)
-            placed.append([row >> size - right << width - at - ink_width for row in rows])
-    return encode(height, first, ascent, width, placed)
+            placed.append((width, [row >> size - right << width - at - ink_width for row in rows]))
+    return encode(height, first, ascent, placed)
 
 
 def add_arguments(parser):
