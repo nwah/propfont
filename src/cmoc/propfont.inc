@@ -4,8 +4,8 @@
 * pf_draw changes DP, but BASIC's interrupt handlers set their own. So must yours.
 
 PF_VERSION_MAJOR equ 0
-PF_VERSION_MINOR equ 4
-PF_VERSION_PATCH equ 1
+PF_VERSION_MINOR equ 5
+PF_VERSION_PATCH equ 0
 
 PF_SCREEN_WIDTH  equ 256
 PF_SCREEN_HEIGHT equ 192

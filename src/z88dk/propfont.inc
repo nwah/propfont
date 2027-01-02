@@ -5,8 +5,8 @@
 ; On the MSX, pf_draw enables interrupts. The Adam needs z88dk's NMI handler.
 
     defc PF_VERSION_MAJOR = 0
-    defc PF_VERSION_MINOR = 4
-    defc PF_VERSION_PATCH = 1
+    defc PF_VERSION_MINOR = 5
+    defc PF_VERSION_PATCH = 0
 
 IFDEF __MSX__
     defc PF_SCREEN = $0000  ; the pattern table in VRAM, as set by the BIOS ($2000 also works). In
