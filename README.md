@@ -109,6 +109,7 @@ Get a font as a `.pf` file, then convert it if your machine needs it:
      a geometric sans in the manner of Futura
    - Take a fixed-width one from [`fonts/mono`](fonts/mono/README.md): Cherry, Departure Mono,
      and Courier from the X Window System
+   - Take a machine's own characters, fixed-width or proportional, from [`fonts/system`](fonts/system/README.md)
    - Use the [web-based conversion tool](https://noahburney.xyz/propfont/)
    - `tools/macfont.py` extracts them from classic Mac bitmap font files. [See details](tools/README.md)
    - `tools/fixed2pf.py` makes them from fixed-width 8-bit fonts (ZX Spectrum, Atari, C64, CoCo, MSX,
@@ -133,8 +134,20 @@ Get a font as a `.pf` file, then convert it if your machine needs it:
 3. **Put it in memory**, linked into your program or loaded from a file, and pass its
    address to `pf_set_font`.
 
-To try the library without a font file, make a font at run time from the machine's own
-8x8 characters with [`pf_from_charset`](#fonts) (not on the Apple II or CoCo).
+**Without a font file**, use the machine's own characters, from C on any of the machines. Include this in
+one `.c` file:
+
+```c
+#include "pf_system.h"
+
+pf_system_init(PF_SYSTEM_PROPORTIONAL);
+pf_set_font(pf_system_font);
+```
+
+`PF_SYSTEM_FIXED` instead gives them the machine's own spacing, and `PF_SYSTEM_SANS` is proportional with a plainer
+`i`, `j` and `l`. On the Atari, C64, MSX and ZX Spectrum they are made from the ROM, so the program contains no font,
+only a buffer for it. The characters of the Apple II, Adam and CoCo can't be read, so there the font is in the
+program. [More about them](fonts/system/README.md#from-c)
 
 [`tools/README.md`](tools/README.md) has all the options of the font tools, and
 [`docs/font-format.md`](docs/font-format.md) describes the formats, for making fonts in
@@ -1366,4 +1379,5 @@ These have not been run on a real machine either.
 ## License
 
 MIT. See [LICENSE](LICENSE). The fonts have their own licenses: see
-[`fonts/proportional`](fonts/proportional/README.md#licenses) and [`fonts/mono`](fonts/mono/README.md#licenses).
+[`fonts/proportional`](fonts/proportional/README.md#licenses), [`fonts/mono`](fonts/mono/README.md#licenses)
+and [`fonts/system`](fonts/system/README.md#licenses).

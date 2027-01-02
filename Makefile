@@ -331,10 +331,16 @@ color3demo: $(COCOALL)
 	$(DEFOOGI) cmoc -I$(CCORE) --intdir=$(BUILD)/color3 -o $(BUILD)/color3.bin \
 	  demos/coco/color3.c demos/coco/color3_font.asm -L$(BUILD) -lpropfont-coco-all
 
+# The C headers with the machines' own fonts, src/*/pf_system_*.h, after a change in fonts/system
+systemheaders:
+	tools/systemheaders.sh
+
 # What a release has: for each machine a zip of its libraries, with all choices of shift tables,
 # and their headers. This needs every compiler but MADS.
 DISTLIBS = $(LIB) $(A2LIB) $(C64LIB) $(SMALL) $(ALLLIB) $(ZTARGETS:%=$(BUILD)/propfont-%.lib) $(MSXALL) $(ZSMALL) $(SDCCLIBS) $(COCOLIB) $(COCOSMALL) $(COCOALL)
 DISTHEADERS = propfont pf_style pf_wrap
+# And the machine's own font: $(call systemheaders,directory,machine)
+systemheaders = $(1)/pf_system.h $(wildcard $(1)/pf_system_$(2)*.h)
 # $(call pack,name,files) makes build/dist/propfont-name-version.zip
 define pack
 	@set -e; name=propfont-$(1)-$$($(MAKE) -s --no-print-directory version); \
@@ -345,10 +351,10 @@ endef
 dist: version $(DISTLIBS)
 	rm -rf $(BUILD)/dist
 	@mkdir -p $(BUILD)/dist
-	$(foreach t,atari apple2 c64,$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(wildcard src/$(t)/*.cfg) $(foreach h,$(DISTHEADERS),$(CORE)/$(h).h $(CORE)/$(h).inc)))
-	$(foreach t,$(ZTARGETS),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(foreach h,$(DISTHEADERS),$(ZCORE)/$(h).h $(ZCORE)/$(h).inc)))
-	$(foreach t,$(SDCCTARGETS:%=sdcc-%),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(DISTHEADERS:%=$(ZCORE)/%.h)))
-	$(call pack,coco,$(COCOLIB) $(COCOSMALL) $(COCOALL) $(foreach h,$(DISTHEADERS),$(CCORE)/$(h).h $(CCORE)/$(h).inc))
+	$(foreach t,atari apple2 c64,$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(wildcard src/$(t)/*.cfg) $(foreach h,$(DISTHEADERS),$(CORE)/$(h).h $(CORE)/$(h).inc) $(call systemheaders,$(CORE),$(t))))
+	$(foreach t,$(ZTARGETS),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(foreach h,$(DISTHEADERS),$(ZCORE)/$(h).h $(ZCORE)/$(h).inc) $(call systemheaders,$(ZCORE),$(t))))
+	$(foreach t,$(SDCCTARGETS:%=sdcc-%),$(call pack,$(t),$(filter $(BUILD)/propfont-$(t)%,$(DISTLIBS)) $(DISTHEADERS:%=$(ZCORE)/%.h) $(call systemheaders,$(ZCORE),$(t:sdcc-%=%))))
+	$(call pack,coco,$(COCOLIB) $(COCOSMALL) $(COCOALL) $(foreach h,$(DISTHEADERS),$(CCORE)/$(h).h $(CCORE)/$(h).inc) $(call systemheaders,$(CCORE),coco))
 	$(call pack,mads,$(wildcard src/mads/*.asm))
 
 # The version is in each header, as they are copied on their own. This checks that they agree.

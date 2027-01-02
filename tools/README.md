@@ -8,7 +8,9 @@ Python 3 scripts that make fonts for propfont.
 | [`fixed2pf.py`](#fixed2pfpy) | Fixed-width 8-bit fonts to proportional `.pf` | – |
 | [`font2pf.py`](#font2pfpy) | TrueType and OpenType fonts to `.pf` | Pillow 10.1 or later |
 | [`bdf2pf.py`](#bdf2pfpy) | BDF bitmap fonts, such as the X Window System's, to `.pf` | Pillow 10.1 or later |
+| [`systemfonts.py`](#systemfontspy) | The machines' ROMs to the fonts in `fonts/system` | – |
 | [`txt2pf.py`](#txt2pfpy) | Fonts drawn as text to `.pf` | – |
+| [`pfsans.py`](#pfsanspy) | A system font `.pf` to one with a plainer `i`, `j` and `l` | – |
 | [`pfstyle.py`](#pfstylepy) | `.pf` to a bold, italic, underlined, struck through, outlined or dim `.pf` | – |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
 | [`pfpet.py`](#pfpetpy) | `.pf` to PETSCII order, for the C64 | – |
@@ -209,6 +211,27 @@ A character that isn't in the font gets a warning.
 `x11fonts.sh` uses it to make the fonts in [`fonts/proportional`](../fonts/proportional/README.md) and
 Courier in [`fonts/mono`](../fonts/mono/README.md) from the X Window System's packages.
 
+## systemfonts.py
+
+    python3 tools/systemfonts.py [-o DIR] NAME=FILE...
+
+Makes the fonts in [`fonts/system`](../fonts/system/README.md), a proportional and a fixed-width one for each
+`NAME`. `DIR` is `fonts/system` if you don't give another.
+
+| `NAME` | `FILE` |
+|---|---|
+| `Atari` | XL or XE ROM (16K), or 400/800 OS ROM (10K) |
+| `AppleII` | character generator (2K), such as AppleWin's `Apple2_Video.rom` |
+| `AppleIIe` | enhanced IIe video ROM (4K), such as AppleWin's `Apple2e_Enhanced_Video.rom` |
+| `C64` | character ROM (4K), 901225-01 |
+| `MSX` | BIOS ROM of an international machine |
+| `ZXSpectrum` | 48K ROM (16K) |
+| `Adam` | z88dk's `font_8x8_coleco_adam_system.bin` |
+| `CoCo`, `CoCo2B` | `src/devices/video/mc6847.cpp` of MAME 0.200; later ones don't contain the characters |
+| `CoCo3` | ROM (32K) |
+
+    python3 tools/systemfonts.py Atari=ATARIXL.ROM ZXSpectrum=48.rom
+
 ## txt2pf.py
 
     python3 tools/txt2pf.py [-o DIR] FILE...
@@ -228,6 +251,13 @@ Compiles fonts drawn in text files, `NAME.txt` to `NAME.pf`:
 `gap` is the number of blank columns added at the right of every glyph, and `space` is the width of the
 space. `at 1` is the row that the drawings below it start in, from 0. Rows that aren't drawn are blank. The
 drawings of [Fuji Sans](../fonts/proportional/README.md#fuji-sans) are an example.
+
+## pfsans.py
+
+    python3 tools/pfsans.py IN.pf OUT.pf
+
+Takes the serifs off `i` and `l`, and the left column off `j`, in a proportional font from
+[`fonts/system`](../fonts/system/README.md), as `PF_SYSTEM_SANS` does in C.
 
 ## pfstyle.py
 

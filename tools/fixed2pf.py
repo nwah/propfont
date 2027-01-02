@@ -105,7 +105,11 @@ def read_cells(data, filename):
 
 def read_glyphs(data, filename):
     """Return the height and {code: rows as bytes, bit 7 leftmost} for codes 32-127."""
-    height, glyphs = read_cells(data, filename)
+    return trim_rows(*read_cells(data, filename))
+
+
+def trim_rows(height, glyphs):
+    """Return the height and glyphs without the rows that pad every glyph, if over 8."""
     inked = [y for rows in glyphs.values() for y, row in enumerate(rows) if row]
     if not inked:
         raise FontError("all the characters are blank")
