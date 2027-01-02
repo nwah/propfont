@@ -261,7 +261,7 @@ Takes the serifs off `i` and `l`, and the left column off `j`, in a proportional
 
 ## pfstyle.py
 
-    python3 tools/pfstyle.py [styles] IN.pf OUT.pf
+    python3 tools/pfstyle.py [styles] [--tracking N] IN.pf OUT.pf
 
 Draws the library's [text styles](../README.md#text-styles) into a font. `pf_draw` then draws styled text as fast as
 plain text, which is 4 to 7 times as fast as `pf_draw_styled`, and the program doesn't need the style module.
@@ -279,11 +279,16 @@ Use several for a font with all of them:
 
     python3 tools/pfstyle.py --bold --italic Geneva-9.pf Geneva-9-BoldItalic.pf
 
+`--tracking N` adds N pixels after every character, with or without styles. Lines under and through the text
+go on between the letters. Measuring and wrapping need nothing else, as the letters themselves are wider:
+
+    python3 tools/pfstyle.py --tracking 1 Geneva-9.pf Geneva-9-Wide.pf
+
 - Do it before `pf7.py`, `pfcol.py` or `pfpet.py`.
 - An outlined font is 2 rows higher, in fonts of up to 14 rows. To keep the baseline, draw it at `y - 1`.
 - A fixed-width font stays one, as wide as its widest letter gets. Digits that had the same width still do.
 - Each style is a whole font in memory. For two or more, the style module is usually smaller.
-- Styled letters over 8 pixels wide take an extra piece each. If there are too many, there is no font, only a message.
+- Styled or tracked letters over 8 pixels wide take an extra piece each. If there are too many, there is no font, only a message.
   That can also happen later in `pf7.py` or `pfpet.py`, with large fonts in several styles.
 
 **On NTSC screens**, thin strokes turn into colors in GRAPHICS 8 on the Atari, hi-res on the Apple II and PMODE 4 on the

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Bake the run-time text styles into a .pf font:
-pfstyle.py [--bold] [--italic] [--underline] [--strike] [--outline] [--dim] IN.pf OUT.pf
+"""Bake the run-time text styles, or wider letter spacing, into a .pf font:
+pfstyle.py [--bold] [--italic] [--underline] [--strike] [--outline] [--dim] [--tracking N] IN.pf OUT.pf
 
 The glyphs look as the library would draw them, for programs that draw plain text only.  See
 docs/font-format.md.
@@ -77,8 +77,9 @@ def equalize(glyphs, original, first):
 
 
 def style_font(data, bold=False, italic=False, underline=False, strike=False, outline=False,
-               dim=False):
-    """Return the .pf font `data` with the styles drawn into its glyphs."""
+               dim=False, tracking=0):
+    """Return the .pf font `data` with the styles drawn into its glyphs, and `tracking` more blank
+    columns at the right of each."""
     height, first, ascent, original = decode(data)
     pad = 1 if outline and height <= 14 else 0  # no room for the extra rows above 14
     glyphs = []
@@ -96,6 +97,7 @@ def style_font(data, bold=False, italic=False, underline=False, strike=False, ou
         glyphs = [glyph and slant(*glyph, height, pad, margin) for glyph in glyphs]
 
     equalize(glyphs, original, first)
+    glyphs = [glyph and (glyph[0] + tracking, [row << tracking for row in glyph[1]]) for glyph in glyphs]
 
     for at, glyph in enumerate(glyphs):
         if glyph is None:
@@ -120,15 +122,19 @@ def main():
     parser = argparse.ArgumentParser(description="Bake text styles into a .pf font.")
     for style in STYLES:
         parser.add_argument("--" + style, action="store_true")
+    parser.add_argument("--tracking", type=int, default=0, metavar="N",
+                        help="pixels to add between letters")
     parser.add_argument("source", metavar="IN.pf")
     parser.add_argument("target", metavar="OUT.pf")
     args = parser.parse_args()
     styles = {style: getattr(args, style) for style in STYLES}
-    if not any(styles.values()):
-        parser.error("give at least one style")
+    if args.tracking < 0:
+        parser.error("--tracking can't be negative")
+    if not any(styles.values()) and not args.tracking:
+        parser.error("give at least one style, or --tracking")
     try:
         with open(args.source, "rb") as source:
-            data = style_font(source.read(), **styles)
+            data = style_font(source.read(), **styles, tracking=args.tracking)
         with open(args.target, "wb") as target:
             target.write(data)
     except (FontError, OSError) as e:

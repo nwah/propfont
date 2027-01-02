@@ -196,7 +196,7 @@ only need bold, a bold font takes about the same memory and draws 5 times as fas
 styles, the module is smaller. Programs that don't use it don't grow.
 
 [`tools/pfstyle.py`](tools/README.md#pfstylepy) makes such a font from yours, in any of the styles, so that
-you can draw it with plain `pf_draw`.
+you can draw it with plain `pf_draw`. It can also space the letters wider, with `--tracking`.
 
 To see what the styles do to your font, as in the screenshot (narrow fonts fit best):
 
@@ -603,7 +603,8 @@ const char *pf_draw_box_styled(int x, int y, unsigned width, unsigned char heigh
 extern unsigned char pf_lines;
 ```
 
-Wraps `text` and draws the lines that fit in the box, `spacing` pixels apart (0: the font's height).
+Wraps `text` and draws the lines that fit in the box, with a line height of `spacing` pixels
+(0: the font's height).
 Returns the rest of the text, or 0 when all of it is drawn. `pf_lines` is the number of lines it
 took, so the next thing goes at `y + pf_lines * spacing`.
 
