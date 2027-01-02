@@ -13,7 +13,9 @@ mono=$tools/../fonts/mono
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$fonts" "$mono"
-rm -f "$fonts"/*.pf "$mono"/Courier-*.pf     # the others in fonts/mono are not from X11
+# Fuji Sans, and the others in fonts/mono, are not from X11
+find "$fonts" -maxdepth 1 -name '*.pf' ! -name 'FujiSans-*' -exec rm -f {} +
+rm -f "$mono"/Courier-*.pf
 
 for package; do
   license=$(basename "$package" | sed -E 's/^font-([a-z]+).*/\1/')
@@ -40,4 +42,4 @@ for package; do
     test -e "$target/$name.pf" || mv "$font" "$target/$name.pf"
   done
 done
-ls "$fonts"/*.pf "$mono"/Courier-*.pf | wc -l | sed 's/ *//; s/$/ fonts/'
+ls "$fonts"/*.pf "$mono"/Courier-*.pf | grep -vc /FujiSans- | sed 's/ *//; s/$/ fonts/'

@@ -8,6 +8,7 @@ Python 3 scripts that make fonts for propfont.
 | [`fixed2pf.py`](#fixed2pfpy) | Fixed-width 8-bit fonts to proportional `.pf` | – |
 | [`font2pf.py`](#font2pfpy) | TrueType and OpenType fonts to `.pf` | Pillow 10.1 or later |
 | [`bdf2pf.py`](#bdf2pfpy) | BDF bitmap fonts, such as the X Window System's, to `.pf` | Pillow 10.1 or later |
+| [`txt2pf.py`](#txt2pfpy) | Fonts drawn as text to `.pf` | – |
 | [`pfstyle.py`](#pfstylepy) | `.pf` to a bold, italic, underlined, struck through, outlined or dim `.pf` | – |
 | [`pf7.py`](#pf7py-and-pfcolpy) | `.pf` to `.pf7`, for the Apple II | – |
 | [`pfpet.py`](#pfpetpy) | `.pf` to PETSCII order, for the C64 | – |
@@ -207,6 +208,26 @@ A character that isn't in the font gets a warning.
 
 `x11fonts.sh` uses it to make the fonts in [`fonts/proportional`](../fonts/proportional/README.md) and
 Courier in [`fonts/mono`](../fonts/mono/README.md) from the X Window System's packages.
+
+## txt2pf.py
+
+    python3 tools/txt2pf.py [-o DIR] FILE...
+
+Compiles fonts drawn in text files, `NAME.txt` to `NAME.pf`:
+
+    ; a comment
+    rows 10
+    ascent 8
+    gap 1
+    space 3
+
+    glyphs A B at 1
+    ...#... ####.
+    ..#.#.. #...#
+
+`gap` is the number of blank columns added at the right of every glyph, and `space` is the width of the
+space. `at 1` is the row that the drawings below it start in, from 0. Rows that aren't drawn are blank. The
+drawings of [Fuji Sans](../fonts/proportional/README.md#fuji-sans) are an example.
 
 ## pfstyle.py
 

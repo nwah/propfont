@@ -105,7 +105,8 @@ Get a font as a `.pf` file, then convert it if your machine needs it:
 
 1. **Get a `.pf` font**, in one of a few ways:
    - Take one from [`fonts/proportional`](fonts/proportional/README.md): Helvetica, Times, New Century
-     Schoolbook, Charter and Symbol from the X Window System, in 8 to 17 pixels
+     Schoolbook, Charter and Symbol from the X Window System, in 8 to 17 pixels, and Fuji Sans,
+     a geometric sans in the manner of Futura
    - Take a fixed-width one from [`fonts/mono`](fonts/mono/README.md): Cherry, Departure Mono,
      and Courier from the X Window System
    - Use the [web-based conversion tool](https://noahburney.xyz/propfont/)
@@ -115,6 +116,7 @@ Get a font as a `.pf` file, then convert it if your machine needs it:
    - `tools/font2pf.py` renders them from TrueType and OpenType fonts, at the size you give in. [See details](tools/README.md)
    - `tools/bdf2pf.py` converts BDF bitmap fonts. [See details](tools/README.md#bdf2pfpy)
    - With `--fixed`, these four give all characters the same width. [See details](tools/README.md#fixed-width-fonts)
+   - `tools/txt2pf.py` compiles fonts drawn in a text file. [See details](tools/README.md#txt2pfpy)
    - `tools/pfstyle.py` makes a bold, italic, underlined, struck through, outlined or dim font from any `.pf`. [See details](tools/README.md#pfstylepy)
 
 2. **Convert it for your machine:**
